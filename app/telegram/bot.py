@@ -1799,8 +1799,9 @@ async def cmd_energy(message: Message) -> None:
     if not deye_api.enabled():
         await message.answer("Deye API не підключено (змінні DEYE_* у Railway).")
         return
-    period = "month" if "month" in (message.text or "").lower() or \
-        "місяць" in (message.text or "").lower() else "day"
+    low = (message.text or "").lower()
+    period = ("prev" if any(w in low for w in ("prev", "минулий", "попередній"))
+              else "month" if "month" in low or "місяць" in low else "day")
     await message.answer("⏳ Збираю дані Deye…")
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     async with database.session() as db:
@@ -1809,7 +1810,15 @@ async def cmd_energy(message: Message) -> None:
     day_start = power._day_start_ms(now_ms)
     t_min, _ = power.off_minutes(state, day_start, now_ms)
     w_min, _ = power.off_minutes(state, day_start - 6 * power.DAY_MS, now_ms)
-    text = await energy.build_report(state, now_ms, t_min, w_min, live, period=period)
+    if period == "day":
+        text = await energy.build_report(state, now_ms, t_min, w_min, live)
+    else:
+        from datetime import date as _date, timedelta as _td
+        from app.core import energy_money
+        today = energy.local(now_ms).date()
+        ref = today.replace(day=1) - _td(days=1) if period == "prev" else today
+        text = await energy_money.build_month(state, ref.year, ref.month, now_ms,
+                                              deye_api.station_names() or list(live))
     await send_html(bot_instance, message.chat.id, text)
 
 
@@ -2038,7 +2047,7 @@ _COMMAND_HELP = (
     "<b>Англійська:</b> /english · /english_stop\n"
     "<b>Вартість:</b> /usage [днів] — токени й $ по функціях і моделях\n"
     "<b>Дім:</b> /power — чи є світло (закріп оновлюється сам) · /energy "
-    "[month] · /precharge [год] | stop\n"
+    "[month | prev] · /precharge [год] | stop\n"
     "<b>Знання:</b> /kb · /wiki · /wiki_build · /wiki_lint · /drive · "
     "/drive_all · /kb_security_scan · /kb_quarantine\n"
     "<b>Пошта й календар:</b> /reply · /accounts · /connect_google\n"

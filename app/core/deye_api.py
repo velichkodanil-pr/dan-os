@@ -295,7 +295,8 @@ async def frames(name: str, day: str) -> list[dict]:
             continue
         out.append({"ts": ts, "pv": _num(r, "generationPower"),
                     "load": _num(r, "consumptionPower"),
-                    "soc": _num(r, "batterySOC"), "grid": _num(r, "wirePower")})
+                    "soc": _num(r, "batterySOC"), "grid": _num(r, "wirePower"),
+                    "buy": _num(r, "purchasePower")})
     return out
 
 

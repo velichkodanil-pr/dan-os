@@ -1,6 +1,14 @@
 # NEXT — the one authorized round
 
-## Round 9 — Token & cost meter (CURRENT, pushed)
+## Round 10 — Grid money by zone + monthly report (CURRENT, pushed)
+
+1. 21:00 report: «з мережі (день / ніч)», «Куплено з мережі … разом», saved vs
+   «без станції».
+2. `/energy prev` — the October/November story on demand; automatic on the 1st
+   at 10:00.
+3. Confirm with the owner the meter is two-zone; else POWER_TARIFF_NIGHT_UAH=4.32.
+
+## Round 9 — Token & cost meter (pushed)
 
 1. After deploy: `/usage` — empty at first, fills with every model call.
 2. After a day: `/usage 1` — which feature costs what; tune CHAT_MODEL /

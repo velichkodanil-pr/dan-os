@@ -353,45 +353,41 @@ def fmt_station_day(name: str, f: DayFigures) -> str:
 
 async def build_report(state: dict, now_ms: int, off_minutes_today: int,
                        off_minutes_week: int, live: dict, period: str = "day") -> str:
-    """Today's report (+ week); period="month" adds month-to-date. Pure data
-    from Deye + Open-Meteo; no model."""
-    from app.core import deye_api
+    """Today's report: per station energy with the grid purchase split into
+    day / night, money spent and saved (two-zone tariff), the last 7 days,
+    hours without power, panels and batteries. Deye + Open-Meteo, no model.
+    (Month views live in energy_money.build_month.)"""
+    from app.core import deye_api, energy_money as em
     today = local(now_ms).date()
-    d0, d1 = today.isoformat(), (today + timedelta(days=1)).isoformat()
-    w0 = (today - timedelta(days=6)).isoformat()
+    d0 = today.isoformat()
     lines = [f"⚡ <b>Енергія за {today.strftime('%d.%m')}</b>"]
-    day_tot, week_tot = DayFigures(), DayFigures()
     names = sorted(set(deye_api.station_names()) | set(live.keys()))
-    panel, caps = [], []
+    panel, caps, today_recs, week_recs = [], [], [], []
     for name in names:
-        week = await deye_api.daily(name, w0, d1)
-        f = DayFigures()
-        for r in await deye_api.daily(name, d0, d1):
-            f.add(r)
-        day_tot.add(vars(f))
-        for r in week:
-            week_tot.add(r)
-        lines.append(fmt_station_day(name, f))
+        rec = await em.compute_day(state, name, today, now_ms)
+        if rec is None:
+            continue
+        today_recs.append(rec)
+        lines.append(em.station_line(name, rec))
+        for i in range(1, 7):
+            d = today - timedelta(days=i)
+            past = em.get(state, d.isoformat(), name)
+            if past is None or not past.get("final"):
+                past = await em.compute_day(state, name, d, now_ms)
+            if past:
+                week_recs.append(past)
+        week_recs.append(rec)
         lv = live.get(name)
         if lv is not None:
             sun = await sun_today(lv.lat, lv.lng, d0)
-            verdict = panel_verdict(state, name, d0, f.generation, sun)
+            verdict = panel_verdict(state, name, d0, rec["gen"], sun)
             if verdict:
                 panel.append(verdict)
         cl = capacity_line(state, name)
         if cl:
             caps.append(cl)
-    lines.append(f"💰 Зекономлено: {savings_uah(day_tot):.0f} грн сьогодні · "
-                 f"{savings_uah(week_tot):.0f} грн за 7 днів "
-                 f"(тариф {settings.power_tariff_uah:g} грн/кВт·год)")
-    if period == "month":
-        m0 = today.replace(day=1).isoformat()
-        month_tot = DayFigures()
-        for name in names:
-            for r in await deye_api.daily(name, m0, d1):
-                month_tot.add(r)
-        lines.append(f"📅 Місяць: ☀️ {month_tot.generation:.0f} кВт·год · зекономлено "
-                     f"{savings_uah(month_tot):.0f} грн · з мережі {month_tot.purchase:.0f} кВт·год")
+    if today_recs:
+        lines += em.money_lines(em.total(today_recs), em.total(week_recs), 7)
     from app.core.power import dur
     lines.append(f"🔌 Без світла: сьогодні {dur(off_minutes_today) if off_minutes_today else '0'}"
                  f" · за 7 днів {dur(off_minutes_week) if off_minutes_week else '0'}")
@@ -526,6 +522,21 @@ async def run(state: dict, now_ms: int, live: dict, grid_status: dict,
                 logger.info("energy: %d new inverter alarm(s) pushed", n)
     except Exception:
         logger.exception("energy: alarm check failed")
+    try:
+        from app.core import deye_api, energy_money as em
+        names = deye_api.station_names()
+        if names:
+            due = em.month_due(state, now_ms)
+            if due:
+                state["month_report"] = f"{due[0]}-{due[1]:02d}"
+                await send(await em.build_month(state, due[0], due[1], now_ms, names), True)
+                logger.info("energy: monthly report sent for %s", state["month_report"])
+            else:
+                n = await em.backfill(state, names, now_ms)
+                if n:
+                    logger.info("energy: backfilled %d station-day(s)", n)
+    except Exception:
+        logger.exception("energy: monthly report / backfill failed")
     try:
         if report_due(state, now_ms):
             state["report_date"] = local(now_ms).date().isoformat()

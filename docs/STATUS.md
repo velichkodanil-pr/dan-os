@@ -12,6 +12,13 @@ and NEXT._
 
 
 
+
+## R10 — Grid money by zone + monthly report: CODE COMPLETE, PUSHED 2026-11-29
+
+`app/core/energy_money.py`; daily report rebuilt on it; monthly report via
+power.tick; `/energy month | prev`. Tests `tests/test_r10_energy_money.py`
+(7). Full suite 502 passed, 2 failed — the pre-existing test_r61d pair.
+
 ## R9 — Token & cost meter: CODE COMPLETE, PUSHED 2026-11-25
 
 `app/core/usage.py`, hook in `provider_health.post`, table `token_usage`

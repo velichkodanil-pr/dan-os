@@ -2,6 +2,26 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-11-29 — R10 grid money by zone + monthly energy report
+
+Owner: «додай підрахунок витрачених гривень за купівлю електроенергії. В день
+та вночі окремо і разом. 1 числа наступного місяця роби цікавий та з
+подробицями звіт за прошедший місяць».
+- Two-zone meter assumed (day 07–23 4.32, night 23–07 2.16 UAH/kWh;
+  POWER_TARIFF_NIGHT_UAH = day price makes it single-zone).
+- Deye daily totals are authoritative; the intra-day curve (purchasePower,
+  consumptionPower, 5-min frames) only decides the day/night shares.
+- «Saved» = same consumption priced by zone − grid purchase priced by zone.
+  Grid-charging a battery can make it negative; shown as «переплачено».
+  Replaces the old (consumption − purchase) × tariff, which showed 0 when the
+  battery charged from the grid.
+- Per station-day records in power_state["days"] (70 days), marked final
+  after the day ends; back-filled 2 per tick for the last 35 days.
+- Monthly report on the 1st at 10:00 (once per month): money, energy,
+  solar share, best/worst sun day, outages (count, total, longest, time of
+  day, clean days), battery capacity, previous-month delta, bot cost.
+  `/energy prev` and `/energy month` on demand.
+
 ## 2026-11-25 — R9 token & cost meter
 
 Owner: «Додай лічильник токенів для глибокого розуміння вартості роботи».

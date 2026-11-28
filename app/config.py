@@ -5,8 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
-APP_VERSION = "r9"
-APP_RELEASE = ("R9 — лічильник токенів і вартості: /usage, ліміт на день")
+APP_VERSION = "r10"
+APP_RELEASE = ("R10 — гроші за мережу день/ніч, щомісячний енергозвіт 1-го числа")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
@@ -89,7 +89,13 @@ class Settings(BaseSettings):
     # shown as «≈», never used to control charging.
     power_voltage_soc: str = "баня"
     power_low_soc: str = "30,15"             # outage alerts; the last one rings
-    power_tariff_uah: float = 4.32           # household tariff, UAH/kWh
+    power_tariff_uah: float = 4.32           # household tariff, UAH/kWh (day zone)
+    # R10: two-zone meter — night 23:00–07:00 at 0.5 of the tariff. Set the
+    # night price equal to the day one if the meter is single-zone.
+    power_tariff_night_uah: float = 2.16
+    power_night_from: int = 23
+    power_night_to: int = 7
+    energy_month_report_hour: int = 10       # monthly report on the 1st
     energy_report_time: str = "21:00"        # daily energy report; empty = off
     power_surplus_kw: float = 3.0            # «battery full, sun to spare» push
     power_alerts_minutes: int = 10           # inverter alarm polling
