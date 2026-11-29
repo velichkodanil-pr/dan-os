@@ -7,7 +7,7 @@ Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 Owner: «додай підрахунок витрачених гривень за купівлю електроенергії. В день
 та вночі окремо і разом. 1 числа наступного місяця роби цікавий та з
 подробицями звіт за прошедший місяць».
-- Two-zone meter assumed (day 07–23 4.32, night 23–07 2.16 UAH/kWh;
+- Two-zone meter — confirmed by the owner 29.11 (day 07–23 4.32, night 23–07 2.16 UAH/kWh;
   POWER_TARIFF_NIGHT_UAH = day price makes it single-zone).
 - Deye daily totals are authoritative; the intra-day curve (purchasePower,
   consumptionPower, 5-min frames) only decides the day/night shares.

@@ -6,7 +6,7 @@
    «без станції».
 2. `/energy prev` — the October/November story on demand; automatic on the 1st
    at 10:00.
-3. Confirm with the owner the meter is two-zone; else POWER_TARIFF_NIGHT_UAH=4.32.
+3. Owner confirmed 29.11.2026: two-zone meter — night 2.16 UAH/kWh stays.
 
 ## Round 9 — Token & cost meter (pushed)
 
