@@ -64,6 +64,13 @@ def low_levels() -> list[int]:
     return sorted(set(lv), reverse=True)
 
 
+def _meteo_client(timeout: float) -> httpx.AsyncClient:
+    """Open-Meteo times out from Railway over IPv6 (ConnectTimeout, 29.11):
+    bind IPv4 and retry the connect once."""
+    return httpx.AsyncClient(timeout=timeout, transport=httpx.AsyncHTTPTransport(
+        local_address="0.0.0.0", retries=1))
+
+
 def _tz() -> ZoneInfo:
     return ZoneInfo(settings.tz_name)
 
@@ -222,7 +229,7 @@ async def sun_today(lat: float | None, lng: float | None, day: str) -> float | N
     if lat is None or lng is None:
         return None
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with _meteo_client(15) as client:
             r = await client.get("https://api.open-meteo.com/v1/forecast", params={
                 "latitude": lat, "longitude": lng, "daily": "shortwave_radiation_sum",
                 "timezone": settings.tz_name, "start_date": day, "end_date": day})
@@ -261,7 +268,7 @@ async def sun_now(lat: float | None, lng: float | None) -> float | None:
 
 async def _sun_now_fetch(lat: float, lng: float) -> float | None:
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
+        async with _meteo_client(8) as client:
             r = await client.get("https://api.open-meteo.com/v1/forecast", params={
                 "latitude": lat, "longitude": lng, "current": "shortwave_radiation",
                 "timezone": settings.tz_name})
