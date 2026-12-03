@@ -345,10 +345,19 @@ async def cmd_ajax_setup(message: Message) -> None:
     if not settings.sia_port or not host or not port:
         await message.answer("Приймач Ajax ще не відкритий назовні (немає TCP-проксі Railway).")
         return
-    try:
-        ip = socket.gethostbyname(host)
-    except OSError:
-        ip = "—"
+    ip = "—"
+    try:   # public DNS: Railway's internal resolver may answer with a private address
+        import httpx
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get("https://dns.google/resolve", params={"name": host, "type": "A"})
+        ip = next((a["data"] for a in r.json().get("Answer", []) if a.get("type") == 1), "—")
+    except Exception:
+        pass
+    if ip == "—":
+        try:
+            ip = socket.gethostbyname(host)
+        except OSError:
+            pass
     async with database.session() as db:
         cred = await ajax_sia.credentials(db, create=True)
     if cred is None:
