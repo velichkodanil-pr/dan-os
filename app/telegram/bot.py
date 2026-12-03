@@ -283,6 +283,9 @@ async def _power_chat(db) -> int:
         _power_chat_cache["id"] = int(row.value)
         return _power_chat_cache["id"]
     raw = (settings.power_chat_id or "").strip()
+    import time as _time
+    if _power_chat_cache.get("retry_at", 0) > _time.monotonic():
+        return int(settings.owner_telegram_id)
     if raw.lstrip("-").isdigit():
         digits = raw.lstrip("-")
         candidates = [int(raw)] if raw.startswith("-") else [-int(digits), int(f"-100{digits}")]
@@ -299,6 +302,9 @@ async def _power_chat(db) -> int:
             logger.info("power: dashboard chat resolved to %s", cid)
             _power_chat_cache["id"] = cid
             return cid
+        _power_chat_cache["retry_at"] = _time.monotonic() + 3600   # ask again in an hour
+        logger.warning("power: POWER_CHAT_ID %s not reachable — dashboard stays in the "
+                       "private chat; send /power_here in the group", raw)
     return int(settings.owner_telegram_id)
 
 
