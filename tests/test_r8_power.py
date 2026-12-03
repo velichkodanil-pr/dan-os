@@ -180,7 +180,7 @@ async def test_tick_pins_once_edits_in_place_and_pushes(db, mailbox):
     await power.tick(db, s, now_ms=on_ts + 9 * MIN)
     assert s.pins == [1, 3]
     saved = json.loads((await db.get(AppState, power.STATE_KEY)).value)
-    assert saved["pin"] == {"message_id": 3} and saved["notified"] == "on"
+    assert saved["pin"] == {"message_id": 3, "chat_id": None} and saved["notified"] == "on"
 
 
 async def test_tick_quiet_without_mailbox(db, monkeypatch):
@@ -303,3 +303,41 @@ def test_partial_offline_station_is_alive():
     lv = deye_api.merge_listing(deye_api.StationLive(name="дом"),
                                 {"id": 1, "name": "Дом", "connectionStatus": "ALL_OFFLINE"})
     assert lv.online is False
+
+
+# ---------- R11: dashboard in another chat ----------
+
+class MovingSender(FakeSender):
+    def __init__(self, chat_id, owner_id=111, pin_ok=True):
+        super().__init__()
+        self.chat_id, self.owner_id, self.pin_ok, self.retired = chat_id, owner_id, pin_ok, []
+
+    async def pin(self, mid):
+        if not self.pin_ok:
+            raise RuntimeError("not enough rights")
+        self.pins.append(mid)
+
+    async def retire(self, chat_id, mid):
+        self.retired.append((chat_id, mid))
+
+
+async def test_card_moves_to_group_and_old_is_retired():
+    st = power.empty_state()
+    st["pin"], st["pin_text"] = {"message_id": 7}, "old"          # legacy private card
+    g = MovingSender(-1166533)
+    await power._sync_pin(st, g, "new")
+    assert g.retired == [(111, 7)] and st["pin"] == {"message_id": 1, "chat_id": -1166533}
+    await power._sync_pin(st, g, "newer")                          # edits in place
+    assert g.edits == [(1, "newer")] and len(g.sent) == 1
+
+
+async def test_pin_refused_in_group_does_not_loop():
+    st = power.empty_state()
+    g = MovingSender(-1166533, pin_ok=False)
+    await power._sync_pin(st, g, "card")
+    assert len(g.sent) == 2 and "Закріплювати" in g.sent[1][0]     # card + one hint
+    await power._sync_pin(st, g, "card 2")
+    assert len(g.sent) == 2 and g.edits[-1] == (1, "card 2")        # no repost, no repeat hint
+    g.pin_ok = True
+    await power._sync_pin(st, g, "card 3")
+    assert g.pins == [1] and "pin_failed" not in st

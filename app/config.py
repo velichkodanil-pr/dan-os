@@ -5,8 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
-APP_VERSION = "r10"
-APP_RELEASE = ("R10 — гроші за мережу день/ніч, щомісячний енергозвіт 1-го числа")
+APP_VERSION = "r11"
+APP_RELEASE = ("R11 — дашборд інвертора в окремій групі")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     power_poll_seconds: int = 120
     power_debounce_minutes: int = 3   # blinks shorter than this never push
     power_push: bool = True           # silent push on a settled change
+    # R11: chat for the power dashboard (card, pushes, reports). Empty = the
+    # owner's private chat; /power_here in a chat overrides this.
+    power_chat_id: str = ""
     # R8 stage 2 (optional): Deye Cloud OpenAPI for battery / PV / load and
     # «inverter offline». All four must be set; the token lives in memory only.
     deye_app_id: str = ""

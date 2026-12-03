@@ -235,6 +235,7 @@ class _PowerSender:
 
     def __init__(self, chat_id: int):
         self.chat_id = chat_id
+        self.owner_id = int(settings.owner_telegram_id)
 
     async def send(self, text: str, silent: bool = True) -> int:
         msg = await send_html(bot_instance, self.chat_id, text,
@@ -256,6 +257,50 @@ class _PowerSender:
         await bot_instance.pin_chat_message(self.chat_id, message_id,
                                             disable_notification=True)
 
+    async def retire(self, chat_id: int, message_id: int) -> None:
+        """The card moved: unpin the old one and say where it went."""
+        try:
+            await bot_instance.unpin_chat_message(chat_id, message_id=message_id)
+        except Exception:
+            pass
+        await bot_instance.edit_message_text(
+            "⚡ Дашборд інвертора переїхав у групу.", chat_id=chat_id, message_id=message_id)
+
+
+POWER_CHAT_KEY = "power_chat_id"
+_power_chat_cache: dict = {"id": None}
+
+
+async def _power_chat(db) -> int:
+    """Where the power card and its pushes go (R11): a chat chosen with
+    /power_here, else POWER_CHAT_ID (a group; «1166533» is tried as -1166533
+    and -1001166533 and the one the bot can see is kept), else the owner."""
+    from app.models import AppState
+    if _power_chat_cache["id"] is not None:
+        return _power_chat_cache["id"]
+    row = await db.get(AppState, POWER_CHAT_KEY)
+    if row is not None and row.value.lstrip("-").isdigit():
+        _power_chat_cache["id"] = int(row.value)
+        return _power_chat_cache["id"]
+    raw = (settings.power_chat_id or "").strip()
+    if raw.lstrip("-").isdigit():
+        digits = raw.lstrip("-")
+        candidates = [int(raw)] if raw.startswith("-") else [-int(digits), int(f"-100{digits}")]
+        for cid in candidates:
+            try:
+                await bot_instance.get_chat(cid)
+            except Exception as e:
+                logger.info("power chat %s not reachable (%s)", cid, type(e).__name__)
+                continue
+            db.add(AppState(key=POWER_CHAT_KEY, value=str(cid)) if row is None else row)
+            if row is not None:
+                row.value = str(cid)
+            await db.commit()
+            logger.info("power: dashboard chat resolved to %s", cid)
+            _power_chat_cache["id"] = cid
+            return cid
+    return int(settings.owner_telegram_id)
+
 
 async def run_power(force: bool = False) -> None:
     """Scheduler hook (every 30 s; core throttles to POWER_POLL_SECONDS)."""
@@ -263,8 +308,28 @@ async def run_power(force: bool = False) -> None:
         return
     from app.core import power
     async with database.session() as db:
-        await power.tick(db, _PowerSender(int(settings.owner_telegram_id)),
-                         force=force)
+        chat = await _power_chat(db)
+        await power.tick(db, _PowerSender(chat), force=force)
+
+
+@router.message(Command("power_here"))
+async def cmd_power_here(message: Message) -> None:
+    """R11: move the power dashboard (card + pushes + reports) to this chat.
+    Groups get ONLY the dashboard: notes, voice, files and free chat stay in
+    the private chat (non-command handlers are private-only)."""
+    if not _is_owner(message):
+        return
+    from app.models import AppState
+    async with database.session() as db:
+        row = await db.get(AppState, POWER_CHAT_KEY)
+        if row is None:
+            db.add(AppState(key=POWER_CHAT_KEY, value=str(message.chat.id)))
+        else:
+            row.value = str(message.chat.id)
+        await db.commit()
+    _power_chat_cache["id"] = message.chat.id
+    await message.answer("✅ Дашборд інвертора тепер тут: картка, сповіщення й звіти.")
+    await run_power(force=True)
 
 
 def _conflict_kb(new_id) -> InlineKeyboardMarkup:
@@ -1377,7 +1442,7 @@ async def _handle_transcript_file(message: Message, name: str, text: str) -> Non
         await message.answer(proposal_card(p), reply_markup=_proposal_kb(p.id, p.version))
 
 
-@router.message(F.document)
+@router.message(F.document, F.chat.type == "private")
 async def on_document(message: Message) -> None:
     if not _is_owner(message):
         return
@@ -1459,7 +1524,7 @@ def _forward_title(message: Message) -> str:
     return "Переслане повідомлення"
 
 
-@router.message(F.forward_origin, F.text | F.caption)
+@router.message(F.forward_origin, F.text | F.caption, F.chat.type == "private")
 async def on_forward(message: Message) -> None:
     if not _is_owner(message):
         return
@@ -1648,7 +1713,7 @@ async def _process_note(message: Message, text: str, prefix: str = "",
                     logger.exception("voice reply send failed")
 
 
-@router.message(F.voice)
+@router.message(F.voice, F.chat.type == "private")
 async def on_voice(message: Message) -> None:
     if not _is_owner(message):
         return
@@ -2018,7 +2083,7 @@ async def _en_callback(cb: CallbackQuery, user_id: int, parts: list[str]) -> Non
     await cb.answer("Невідома дія")
 
 
-@router.message(F.text & ~F.text.startswith("/"))
+@router.message(F.text & ~F.text.startswith("/"), F.chat.type == "private")
 async def on_text(message: Message) -> None:
     if not _is_owner(message):
         logger.info("Ignored message from non-owner user_id=%s",
@@ -2027,7 +2092,7 @@ async def on_text(message: Message) -> None:
     await _process_note(message, message.text)
 
 
-@router.message(F.caption)
+@router.message(F.caption, F.chat.type == "private")
 async def on_media_caption(message: Message) -> None:
     """Photo/video sent directly with a caption — process the caption as a note."""
     if not _is_owner(message):
@@ -2046,7 +2111,8 @@ _COMMAND_HELP = (
     "/habit · /habits\n"
     "<b>Англійська:</b> /english · /english_stop\n"
     "<b>Вартість:</b> /usage [днів] — токени й $ по функціях і моделях\n"
-    "<b>Дім:</b> /power — чи є світло (закріп оновлюється сам) · /energy "
+    "<b>Дім:</b> /power — чи є світло (закріп оновлюється сам) · /power_here — "
+    "перенести дашборд у цей чат · /energy "
     "[month | prev] · /precharge [год] | stop\n"
     "<b>Знання:</b> /kb · /wiki · /wiki_build · /wiki_lint · /drive · "
     "/drive_all · /kb_security_scan · /kb_quarantine\n"
@@ -2059,7 +2125,7 @@ _HTTP_ENDPOINT_NAMES = ("health", "healthz", "ready", "live", "metrics",
                         "status", "ping")
 
 
-@router.message(F.text.startswith("/"))
+@router.message(F.text.startswith("/"), F.chat.type == "private")
 async def on_unknown_command(message: Message) -> None:
     """An unknown command is not «media I cannot read».
 
@@ -2086,7 +2152,7 @@ async def on_unknown_command(message: Message) -> None:
         "<b>Ось що є:</b>\n" + _COMMAND_HELP)
 
 
-@router.message()
+@router.message(F.chat.type == "private")
 async def on_other(message: Message) -> None:
     """Unsupported content — say so instead of silence."""
     if not _is_owner(message):

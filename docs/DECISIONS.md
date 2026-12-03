@@ -2,6 +2,18 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-03 — R11 power dashboard in its own group
+
+Owner: «перенеси роботу дашборда інвертера в нову групу, де я доєднав бота —
+1166533». Card, pushes (grid, low battery, surplus, alarms, pre-charge) and
+daily / monthly reports go to the chat in app_state["power_chat_id"]: set by
+`/power_here` in a chat, else resolved from POWER_CHAT_ID (bare digits are
+tried as -N and -100N, the one the bot can see is kept), else the owner.
+The old card is unpinned and edited to «переїхав». A refused pin (bot not an
+admin) never reposts: the card is edited in place, one hint, pin retried.
+Groups get only the dashboard — every non-command handler is private-only,
+so notes, voice, files and free chat never leak into a group.
+
 ## 2026-11-29 — R10 grid money by zone + monthly energy report
 
 Owner: «додай підрахунок витрачених гривень за купівлю електроенергії. В день

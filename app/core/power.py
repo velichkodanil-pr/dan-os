@@ -460,8 +460,34 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
 
 
 async def _sync_pin(state: dict, sender: Sender, text: str) -> None:
+    """Keep ONE card in the destination chat. When the destination changes
+    (R11: card moved to a group) the old card is retired and a new one posted.
+    A failed pin (bot is not an admin in a group) never causes a repost loop:
+    the card is kept and edited in place, the owner is told once."""
     pin = state.get("pin") or {}
     mid = pin.get("message_id")
+    here = getattr(sender, "chat_id", None)
+    old_chat = pin.get("chat_id")
+    if mid and here is not None and old_chat is not None and old_chat != here:
+        try:
+            await sender.retire(old_chat, mid)
+        except Exception:
+            logger.info("power: old card in chat %s not retired", old_chat)
+        mid = None
+    elif mid and old_chat is None and here is not None and here != getattr(sender, "owner_id", here):
+        # legacy card (pre-R11, no chat recorded) lived in the owner's private chat
+        try:
+            await sender.retire(sender.owner_id, mid)
+        except Exception:
+            pass
+        mid = None
+    if mid and "pin_failed" in state and state["pin_failed"] == here:
+        try:
+            await sender.pin(mid)
+            state.pop("pin_failed", None)
+            logger.info("power: card pinned in %s after retry", here)
+        except Exception:
+            pass
     try:
         if mid and text == state.get("pin_text"):
             return
@@ -469,10 +495,19 @@ async def _sync_pin(state: dict, sender: Sender, text: str) -> None:
             state["pin_text"] = text
             return
         mid = await sender.send(text, silent=True)
-        await sender.pin(mid)
-        state["pin"] = {"message_id": mid}
+        state["pin"] = {"message_id": mid, "chat_id": here}
         state["pin_text"] = text
-        logger.info("power: status card posted and pinned")
+        try:
+            await sender.pin(mid)
+            state.pop("pin_failed", None)
+            logger.info("power: status card posted and pinned in %s", here)
+        except Exception as e:
+            logger.warning("power: card posted but not pinned in %s (%s)", here, type(e).__name__)
+            if state.get("pin_failed") != here:
+                state["pin_failed"] = here
+                await sender.send("ℹ️ Не вдалося закріпити картку — дай боту в цій групі право "
+                                  "«Закріплювати повідомлення» (адмін), і вона закріпиться сама.",
+                                  silent=True)
     except Exception:
         logger.exception("power: pinned card update failed")
 
