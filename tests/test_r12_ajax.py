@@ -57,6 +57,29 @@ def test_refusals(raw, why):
     assert note == why and events == [] and b'"NAK"' in reply
 
 
+def test_hex_key_is_bytes():
+    hexkey = "00112233445566778899AABBCCDDEEFF"
+    assert sia.key_bytes(hexkey) == bytes.fromhex(hexkey)
+    assert sia.key_bytes(KEY) == KEY.encode()
+    plain = "#123456|NCL1]" + sia._ts(NOW)
+    assert sia.decrypt(sia.encrypt(plain, hexkey), hexkey) == plain
+
+
+async def test_credentials_format_and_legacy_upgrade(db, monkeypatch):
+    import json
+    from cryptography.fernet import Fernet
+    from app.models import AppState
+    monkeypatch.setattr(settings, "cred_key", Fernet.generate_key().decode())
+    legacy = {"account": "A1B2C3", "key": "0123456789ABCDEF"}
+    db.add(AppState(key=sia.CRED_KEY_ROW,
+                    value=Fernet(settings.cred_key.encode()).encrypt(json.dumps(legacy).encode()).decode()))
+    await db.commit()
+    assert await sia.credentials(db) == legacy             # read-only path keeps it
+    new = await sia.credentials(db, create=True)            # /ajax_setup upgrades it
+    assert new["account"].isdigit() and len(new["account"]) == 6 and len(new["key"]) == 32
+    assert await sia.credentials(db, create=True) == new    # stable afterwards
+
+
 def test_heartbeat_is_acked():
     body, _ = sia.unframe(sia.frame(f'"*NULL"0003R1L0#{ACCT}[' + sia.encrypt("]" + sia._ts(NOW), KEY)))
     reply, events, note = sia.handle(body, ACCT, KEY, NOW)

@@ -96,9 +96,18 @@ def unframe(line: bytes) -> tuple[str | None, str]:
     return body.decode("ascii", "replace"), ""
 
 
+def key_bytes(key: str) -> bytes:
+    """Ajax: «up to 32 HEX or 16 ASCII characters» (AES-128). 32/48/64 hex
+    digits are the bytes themselves; anything else is used as ASCII."""
+    k = key.strip()
+    if len(k) in (32, 48, 64) and all(c in "0123456789abcdefABCDEF" for c in k):
+        return bytes.fromhex(k)
+    return k.encode()
+
+
 def _aes(key: str):
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-    return Cipher(algorithms.AES(key.encode()), modes.CBC(b"\x00" * 16))
+    return Cipher(algorithms.AES(key_bytes(key)), modes.CBC(b"\x00" * 16))
 
 
 def decrypt(hex_part: str, key: str) -> str:
@@ -274,15 +283,24 @@ async def credentials(db, create: bool = False) -> dict | None:
     row = await db.get(AppState, CRED_KEY_ROW)
     if row is not None and row.value:
         try:
-            return json.loads(_fernet().decrypt(row.value.encode()).decode())
+            cred = json.loads(_fernet().decrypt(row.value.encode()).decode())
         except Exception:
             logger.warning("ajax credentials unreadable (CRED_KEY changed?)")
             return None
+        # R12.1: the first format (hex-letter account, 16-char key) was refused
+        # by the Ajax app; replace it while no hub has used it yet.
+        legacy = not cred["account"].isdigit() or len(cred["key"]) != 32
+        if not (legacy and create and not (await load(db)).get("last_seen")):
+            return cred
     if not create:
         return None
-    cred = {"account": secrets.token_hex(3).upper(),
-            "key": "".join(secrets.choice("0123456789ABCDEF") for _ in range(16))}
-    db.add(AppState(key=CRED_KEY_ROW, value=_fernet().encrypt(json.dumps(cred).encode()).decode()))
+    cred = {"account": str(100000 + secrets.randbelow(900000)),   # 6 digits
+            "key": secrets.token_hex(16).upper()}                   # 32 HEX = AES-128
+    value = _fernet().encrypt(json.dumps(cred).encode()).decode()
+    if row is None:
+        db.add(AppState(key=CRED_KEY_ROW, value=value))
+    else:
+        row.value = value
     await db.commit()
     return cred
 
