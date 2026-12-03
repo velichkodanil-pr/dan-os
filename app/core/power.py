@@ -248,7 +248,7 @@ HEAD = {"on": "🟢 <b>ЕЛЕКТРО Є</b>", "off": "🔴 <b>ЕЛЕКТРО Н
 
 
 def render_card(state: dict, now_ms: int, live: dict | None = None,
-                week: bool = False) -> str:
+                week: bool = False, extra: list[str] | None = None) -> str:
     ov, since = overall(state)
     if ov == "unknown":
         lines = [HEAD[ov], "Ще не було жодного листа Deye про мережу — або пошта домену 🏠 Особисте не підключена (/accounts)."]
@@ -278,6 +278,7 @@ def render_card(state: dict, now_ms: int, live: dict | None = None,
                          " — статус може бути застарілим")
             continue
         lines.append(energy.battery_line(st["name"], lv, st["status"] == "off"))
+    lines += [x for x in (extra or []) if x]
     if ov != "unknown":
         t_min, t_cnt = off_minutes(state, _day_start_ms(now_ms), now_ms)
         lines.append(f"Сьогодні без світла: {dur(t_min) if t_min else '0'}"
@@ -417,7 +418,16 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
     if live and match != state.get("diag_names"):
         state["diag_names"] = match
         logger.info("power: deye stations %s, mail stations %s", match[0], match[1])
-    text = render_card(state, now_ms, live)
+    ajax_line = None
+    try:   # R12: one line about the Ajax hub at the dacha, if it reports here
+        from app.core import ajax_sia
+        ajax_line = ajax_sia.card_line(await ajax_sia.load(db), now_ms, _at)
+        async def _loud(text: str, loud: bool) -> None:
+            await sender.send(text, silent=not loud)
+        await ajax_sia.offline_check(db, now_ms, _loud)
+    except Exception:
+        logger.exception("power: ajax line failed")
+    text = render_card(state, now_ms, live, extra=[ajax_line])
     await _sync_pin(state, sender, text)
 
     target = decide_push(state, now_ms)
@@ -518,4 +528,6 @@ async def status_text(db, now_ms: int | None = None) -> str:
     state = await load(db)
     from app.core import deye_api
     live = await deye_api.live() if deye_api.enabled() else {}
-    return render_card(state, now_ms, live, week=True)
+    from app.core import ajax_sia
+    return render_card(state, now_ms, live, week=True,
+                       extra=[ajax_sia.card_line(await ajax_sia.load(db), now_ms, _at)])

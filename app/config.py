@@ -5,8 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
-APP_VERSION = "r11"
-APP_RELEASE = ("R11 — дашборд інвертора в окремій групі")
+APP_VERSION = "r12"
+APP_RELEASE = ("R12 — Ajax на дачі: події охорони через SIA DC-09")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # R11: chat for the power dashboard (card, pushes, reports). Empty = the
     # owner's private chat; /power_here in a chat overrides this.
     power_chat_id: str = ""
+    # R12: Ajax hub → SIA DC-09 receiver (TCP, behind a Railway TCP proxy).
+    sia_port: int = 7700                 # 0 disables the receiver
+    sia_zones: str = ""                  # «3:Вхідні двері,5:Рух кухня»
     # R8 stage 2 (optional): Deye Cloud OpenAPI for battery / PV / load and
     # «inverter offline». All four must be set; the token lives in memory only.
     deye_app_id: str = ""

@@ -318,6 +318,63 @@ async def run_power(force: bool = False) -> None:
         await power.tick(db, _PowerSender(chat), force=force)
 
 
+async def notify_power(text: str, loud: bool = False) -> None:
+    """R12: push to the power dashboard chat (Ajax events and the like)."""
+    if bot_instance is None or not settings.owner_telegram_id:
+        return
+    async with database.session() as db:
+        chat = await _power_chat(db)
+    await send_html(bot_instance, chat, text, disable_notification=not loud)
+
+
+@router.message(Command("ajax_setup"))
+async def cmd_ajax_setup(message: Message) -> None:
+    """R12: what to type into the Ajax app (private chat only; the message
+    with the key deletes itself after 10 minutes)."""
+    if not _is_owner(message):
+        return
+    if message.chat.type != "private":
+        await message.answer("Налаштування Ajax показую лише в особистому чаті з ботом.")
+        return
+    import asyncio
+    import os
+    import socket
+    from app.core import ajax_sia
+    host = os.environ.get("RAILWAY_TCP_PROXY_DOMAIN", "")
+    port = os.environ.get("RAILWAY_TCP_PROXY_PORT", "")
+    if not settings.sia_port or not host or not port:
+        await message.answer("Приймач Ajax ще не відкритий назовні (немає TCP-проксі Railway).")
+        return
+    try:
+        ip = socket.gethostbyname(host)
+    except OSError:
+        ip = "—"
+    async with database.session() as db:
+        cred = await ajax_sia.credentials(db, create=True)
+    if cred is None:
+        await message.answer("Не вдалося прочитати ключ Ajax (змінився CRED_KEY?).")
+        return
+    text = ("🛡 <b>Ajax → DAN.OS</b>: застосунок Ajax → хаб → Налаштування → "
+            "Пульти охорони (Monitoring station) → <b>SIA DC-09 / SIA-DCS</b>\n"
+            f"• Основна IP-адреса: <code>{ip}</code> (або домен <code>{host}</code>)\n"
+            f"• Порт: <code>{port}</code>\n"
+            "• Протокол: TCP · «Підключатися на вимогу»: увімкнути\n"
+            f"• Номер об'єкта (Account ID): <code>{cred['account']}</code>\n"
+            f"• Шифрування: увімкнути · ключ: <code>{cred['key']}</code>\n"
+            "• Періодичне тестування (ping): 5 хв\n"
+            "Збережи — перше повідомлення від хаба прийде в групу дашборда.\n"
+            "<i>Це повідомлення зникне через 10 хв.</i>")
+    sent = await send_html(bot_instance, message.chat.id, text)
+
+    async def _forget() -> None:
+        await asyncio.sleep(600)
+        try:
+            await bot_instance.delete_message(message.chat.id, sent.message_id)
+        except Exception:
+            pass
+    asyncio.create_task(_forget())
+
+
 @router.message(Command("power_here"))
 async def cmd_power_here(message: Message) -> None:
     """R11: move the power dashboard (card + pushes + reports) to this chat.
@@ -2116,6 +2173,7 @@ _COMMAND_HELP = (
     "<b>Задачі й день:</b> /today · /brief · /checkin · /goal · /goals · "
     "/habit · /habits\n"
     "<b>Англійська:</b> /english · /english_stop\n"
+    "<b>Ajax на дачі:</b> /ajax_setup — що ввести в застосунку Ajax\n"
     "<b>Вартість:</b> /usage [днів] — токени й $ по функціях і моделях\n"
     "<b>Дім:</b> /power — чи є світло (закріп оновлюється сам) · /power_here — "
     "перенести дашборд у цей чат · /energy "

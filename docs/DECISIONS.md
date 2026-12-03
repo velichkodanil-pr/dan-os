@@ -2,6 +2,24 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-03 — R12 Ajax hub at the dacha via SIA DC-09
+
+Owner chose the recommended path («роби як рекомендуєш»): the hub's
+monitoring-station slot points at DAN.OS. A TCP receiver (SIA_PORT 7700,
+Railway TCP proxy) speaks SIA DC-09 / SIA-DCS: CRC-16/ARC framing,
+AES-CBC zero-IV encryption with a per-install key, ±40/20 s anti-replay,
+our account id only; ACK / NAK per the spec. Own implementation (CRC, AES via
+`cryptography`, already a dependency) — no new package.
+- Account + key generated once, stored Fernet-encrypted (CRED_KEY) in
+  app_state; shown only by /ajax_setup in the private chat, message deletes
+  itself after 10 min. Never logged.
+- Events → status (armed / night / disarmed, hub power) + pushes to the
+  power dashboard chat: alarms loud, everything else silent; link tests
+  silent and not pushed. One line on the power card; a hub that used to ping
+  and goes quiet 30 min → one loud push.
+- One-way by design: arming from the bot needs the Ajax Enterprise API.
+- Zone names: SIA_ZONES «3:Вхідні двері,…» (Ajax sends numbers only).
+
 ## 2026-12-03 — R11 power dashboard in its own group
 
 Owner: «перенеси роботу дашборда інвертера в нову групу, де я доєднав бота —

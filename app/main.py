@@ -69,6 +69,11 @@ async def lifespan(_: FastAPI):
                         botmod.send_english_nudge, botmod.run_power,
                         run_bookings_digest=botmod.send_bookings_digest,
                         run_bookings_alerts=botmod.send_bookings_alerts)
+        try:  # R12: Ajax hub receiver (SIA DC-09) — pushes go to the power chat
+            from app.core import ajax_sia
+            await ajax_sia.start(botmod.notify_power)
+        except Exception:
+            logger.exception("sia receiver failed to start (non-fatal)")
     else:
         logger.warning("DATABASE_URL is not set — running without persistence.")
     if settings.database_url and bot:
@@ -107,6 +112,11 @@ async def lifespan(_: FastAPI):
         logger.warning("RAILWAY_PUBLIC_DOMAIN is not set — webhook not registered.")
     yield
     scheduler.stop()
+    try:
+        from app.core import ajax_sia
+        await ajax_sia.stop()
+    except Exception:
+        pass
     if bot:
         await bot.session.close()
 
