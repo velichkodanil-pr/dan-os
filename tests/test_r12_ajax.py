@@ -133,4 +133,5 @@ async def test_tcp_round_trip(db, monkeypatch):
     assert b'"*ACK"0011' in reply
     await asyncio.sleep(0.1)
     st = await sia.load(db)
-    assert st["events"][-1][1] == "BA" and pushed and pushed[0][1] is True
+    assert st["events"][-1][1] == "BA" and st["announced"]
+    assert "вийшов на зв'язок" in pushed[0][0] and pushed[1][1] is True   # then the alarm, loud

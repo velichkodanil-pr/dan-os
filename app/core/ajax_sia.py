@@ -308,12 +308,16 @@ async def credentials(db, create: bool = False) -> dict | None:
 # ---------- TCP server ----------
 
 Notify = Callable[[str, bool], Awaitable[None]]
+_conn_count = {"n": 0}
 _server: asyncio.base_events.Server | None = None
 
 
 async def _serve_conn(reader, writer, notify: Notify) -> None:
     from app import db as database
     peer = writer.get_extra_info("peername")
+    _conn_count["n"] += 1
+    if _conn_count["n"] <= 3 or _conn_count["n"] % 50 == 0:
+        logger.info("sia: connection #%d", _conn_count["n"])
     try:
         while True:
             line = await asyncio.wait_for(reader.readuntil(b"\r"), timeout=60)
@@ -337,9 +341,17 @@ async def _serve_conn(reader, writer, notify: Notify) -> None:
                     continue
                 state = await load(db)
                 now_ms = int(now.timestamp() * 1000)
+                first = not state.get("announced")
                 if note == "heartbeat":
                     state["heartbeats"] = state.get("heartbeats", 0) + 1
+                    if state["heartbeats"] % 12 == 1:
+                        logger.info("sia: heartbeat #%d from the hub", state["heartbeats"])
                 pushes = apply(state, events, now_ms)
+                if first:
+                    state["announced"] = True
+                    pushes.insert(0, ("✅ <b>Ajax, дача:</b> хаб вийшов на зв'язок — "
+                                      "події охорони тепер приходять сюди.", False))
+                    logger.info("sia: first message from the hub accepted")
                 await save(db, state)
             for text, loud in pushes:
                 try:
