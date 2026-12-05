@@ -233,3 +233,12 @@ async def test_api_down_backs_off_without_burning_tries(monkeypatch):
     assert await phases.backfill(state, now + 10 * 60_000) == 0 and len(calls) == 1  # backoff
     await phases.backfill(state, now + 31 * 60_000)
     assert len(calls) == 2 and state["phase_tries"] == {}
+
+
+async def test_old_empty_day_given_up_at_once(monkeypatch):
+    _deye(monkeypatch, {})                                   # Deye answers, no frames
+    state = {}
+    now = ms(2026, 12, 5, 12)
+    await phases.backfill(state, now, limit=3)               # 4.12, 3.12 (recent), 2.12 (old)
+    t = state["phase_tries"]
+    assert t["2026-12-04|дом"] == 1 and t["2026-12-03|дом"] == 1 and t["2026-12-02|дом"] == 3

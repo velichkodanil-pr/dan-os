@@ -278,9 +278,12 @@ async def compute_day(state: dict, st: str, d: date, now_ms: int) -> dict | None
             raw = []
         frames = [{"ts": f["ts"], **{p: f[k] for p, k in deye_api.PHASE_POINTS.items() if k in f}}
                   for f in raw]
+    answered_empty = bool(sns) and len(frames) < 2 and state.get("phase_api_down_ms") != now_ms
     if len(frames) < 2:
         frames, src = samples_frames(state, st, d), "samples"
     if len(frames) < 2:
+        if answered_empty:
+            state["phase_empty"] = d.isoformat()   # Deye answered: no data that day
         return None
     s_ms, e_ms = day_ms(d)
     raw = integrate(frames, outages(state, st, s_ms, e_ms))
@@ -337,8 +340,11 @@ async def backfill(state: dict, now_ms: int, limit: int = PER_TICK) -> int:
         rec = await compute_day(state, st, d, now_ms)
         if state.get("phase_api_down_ms", 0) != before:
             break                            # API failed — not the day's fault
-        if rec is None or not rec.get("final"):
-            key = f"{d.isoformat()}|{st}"
+        key = f"{d.isoformat()}|{st}"
+        if rec is None and state.pop("phase_empty", None) == d.isoformat() \
+                and d < _today(now_ms) - timedelta(days=2):
+            tries[key] = MAX_TRIES             # an old day Deye has nothing for: final
+        elif rec is None or not rec.get("final"):
             tries[key] = tries.get(key, 0) + 1
         else:
             done += 1
