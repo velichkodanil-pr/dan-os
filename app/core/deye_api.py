@@ -149,8 +149,16 @@ async def _post(client: httpx.AsyncClient, path: str, payload: dict,
     resp = await client.post(settings.deye_base_url.rstrip("/") + path,
                              json=payload, params=params, headers=headers)
     if resp.status_code != 200:
-        # status only — the body may echo request fields
-        raise RuntimeError(f"deye {path} http {resp.status_code}")
+        # status (+ Deye's own code/msg on authenticated calls) — never the
+        # body itself, which may echo request fields
+        extra = ""
+        if auth:
+            try:
+                j = resp.json()
+                extra = f" code {j.get('code')} msg {str(j.get('msg') or j.get('message') or '')[:120]}"
+            except Exception:
+                pass
+        raise RuntimeError(f"deye {path} http {resp.status_code}{extra}")
     return resp.json()
 
 
@@ -230,7 +238,9 @@ async def call(path: str, payload: dict) -> dict | None:
                 await _list_stations(client)
             data = await _post(client, path, payload)
     except Exception as e:
-        logger.warning("deye %s unavailable: %s", path, type(e).__name__)
+        logger.warning("deye %s unavailable: %s", path,
+                       str(e)[:200] if isinstance(e, RuntimeError) and "token" not in str(e)
+                       else type(e).__name__)
         _token = "" if "token" in str(e) else _token
         return None
     _log_shape(path, data)
@@ -368,11 +378,25 @@ def parse_device_history(data: dict | None, points: list[str]) -> list[dict]:
 _dev_hist_logged = {"done": False}
 
 
-async def device_frames(sn: str, day: str, points: list[str]) -> list[dict]:
-    """Deye's own per-device curve for one date (yyyy-MM-dd)."""
+_points_logged = {"done": False}
+
+
+async def device_frames(sn: str, day: str, points: list[str]) -> list[dict] | None:
+    """Deye's own per-device curve for one date (yyyy-MM-dd); None when the
+    API did not answer (an empty list = answered, nothing that day)."""
     data = await call("/device/history", {"deviceSn": sn, "deviceType": "INVERTER",
                                           "granularity": 1, "startAt": day,
                                           "measurePoints": list(points)})
+    if data is None:
+        if not _points_logged["done"]:
+            _points_logged["done"] = True
+            mp = await call("/device/measurePoints", {"deviceSn": sn, "deviceType": "INVERTER"})
+            body = (mp or {}).get("data") if isinstance((mp or {}).get("data"), (dict, list)) else mp
+            names = body.get("measurePoints") if isinstance(body, dict) else body
+            logger.info("deye measurePoints %s: %s", sn,
+                        str([n for n in (names or []) if "load" in str(n).lower()]
+                            or list((mp or {}).keys()))[:700])
+        return None
     rows = _items(data, "dataList")
     if rows and not _dev_hist_logged["done"]:
         _dev_hist_logged["done"] = True

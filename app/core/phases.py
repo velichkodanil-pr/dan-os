@@ -274,6 +274,9 @@ async def compute_day(state: dict, st: str, d: date, now_ms: int) -> dict | None
     if sns:
         raw = await deye_api.device_frames(sns[0], d.isoformat(),
                                            list(deye_api.PHASE_POINTS.values()))
+        if raw is None:
+            state["phase_api_down_ms"] = now_ms
+            raw = []
         frames = [{"ts": f["ts"], **{p: f[k] for p, k in deye_api.PHASE_POINTS.items() if k in f}}
                   for f in raw]
     if len(frames) < 2:
@@ -315,11 +318,25 @@ def pending(state: dict, stations: list[str], now_ms: int, back: int = BACK_DAYS
     return out
 
 
+API_BACKOFF_MS = 30 * 60_000
+
+
 async def backfill(state: dict, now_ms: int, limit: int = PER_TICK) -> int:
+    """A couple of past days per tick. A try counts only when Deye answered;
+    when its device history is down, wait 30 min before asking again."""
+    if state.get("phase_tries_v") != 2:      # r13.1: tries of the first deploy
+        state["phase_tries"], state["phase_tries_v"] = {}, 2   # were API errors
+        if state.get("phase_month_report") not in state.get("phase_months", {}):
+            state.pop("phase_month_report", None)
+    if now_ms - state.get("phase_api_down_ms", 0) < API_BACKOFF_MS:
+        return 0
     tries = state.setdefault("phase_tries", {})
     done = 0
     for st, d in pending(state, list(labels()), now_ms)[:limit]:
+        before = state.get("phase_api_down_ms", 0)
         rec = await compute_day(state, st, d, now_ms)
+        if state.get("phase_api_down_ms", 0) != before:
+            break                            # API failed — not the day's fault
         if rec is None or not rec.get("final"):
             key = f"{d.isoformat()}|{st}"
             tries[key] = tries.get(key, 0) + 1
@@ -808,12 +825,11 @@ async def run(state: dict, now_ms: int, send, send_file) -> None:
         due = month_due(state, now_ms)
         if due:
             y, m = due
-            state["phase_month_report"] = f"{y}-{m:02d}"
             for st in labels():
                 text = month_text(state, st, y, m, now_ms)
                 if text is None:
-                    logger.info("phases: no data for %s %d-%02d — report skipped", st, y, m)
                     continue
+                state["phase_month_report"] = f"{y}-{m:02d}"
                 await send(text, True)
                 await send_file(xlsx_name(st, y, m), build_xlsx(state, st, y, m, now_ms),
                                 f"📎 Фази {st.capitalize()} · {_months()[0][m]} {y}")

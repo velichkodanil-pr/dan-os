@@ -227,3 +227,21 @@ async def test_run_sends_last_month_once(monkeypatch):
     assert len(sent) == 1 and sent[0].startswith("🧾")
     assert files == ["Фази_Дом_2026-11.xlsx"]
     assert state["phase_months"]["2026-11"]["дом"]["L2"]["kwh"] > 0
+
+
+async def test_api_down_backs_off_without_burning_tries(monkeypatch):
+    _deye(monkeypatch, {})
+    calls = []
+
+    async def down(sn, day, points):
+        calls.append(day)
+        return None
+    monkeypatch.setattr(deye_api, "device_frames", down)
+    state = {"phase_tries": {"2026-11-03|дом": 3}, "phase_month_report": "2026-11"}
+    now = ms(2026, 12, 5, 12)
+    assert await phases.backfill(state, now) == 0
+    assert len(calls) == 1 and state["phase_tries"] == {}     # first-deploy tries cleared
+    assert "phase_month_report" not in state                  # never actually sent
+    assert await phases.backfill(state, now + 10 * 60_000) == 0 and len(calls) == 1  # backoff
+    await phases.backfill(state, now + 31 * 60_000)
+    assert len(calls) == 2 and state["phase_tries"] == {}
