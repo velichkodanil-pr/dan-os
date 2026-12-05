@@ -140,6 +140,14 @@ def missing_days(state: dict, names: list[str], today: date, back: int) -> list[
 async def backfill(state: dict, names: list[str], now_ms: int,
                    limit: int = BACKFILL_PER_TICK) -> int:
     """A couple of past days per tick until the last 35 are final."""
+    if state.get("curve_repair_v") != 1:
+        # r13.2: since 04.12 Deye refuses granularity-1 history without endAt —
+        # days stored without a curve get one more pass.
+        state["curve_repair_v"] = 1
+        for by_name in _days(state).values():
+            for rec in by_name.values():
+                if not rec.get("curve"):
+                    rec["final"] = False
     today = datetime.fromtimestamp(now_ms / 1000, _tz()).date()
     done = 0
     for name, d in missing_days(state, names, today, BACKFILL_DAYS)[:limit]:

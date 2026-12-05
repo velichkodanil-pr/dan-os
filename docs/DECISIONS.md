@@ -27,6 +27,10 @@ single-phase 6 kW — no phases.
   needs a Drive/Sheets write scope (today drive.readonly) + an L-level for
   writing an owner file — later round if wanted.
 - Deferred: phase imbalance / voltage-sag pushes, Mini App phase charts.
+- Found on the way (r13.2): since 04.12.2026 Deye refuses granularity-1
+  history without `endAt` (code 2101006) — /station/history (R10 day/night
+  curve) and /device/history now send endAt = the same day; R10 days stored
+  without a curve get one recomputation.
 
 ## 2026-12-03 — R12 Ajax hub at the dacha via SIA DC-09
 

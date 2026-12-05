@@ -297,7 +297,7 @@ async def frames(name: str, day: str) -> list[dict]:
     if sid is None:
         return []
     data = await call("/station/history", {"stationId": sid, "granularity": 1,
-                                           "startAt": day})
+                                           "startAt": day, "endAt": day})
     out = []
     for r in _items(data, "stationDataItems"):
         ts = _epoch(r.get("timeStamp"))

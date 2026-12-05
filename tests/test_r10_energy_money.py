@@ -104,3 +104,25 @@ async def test_backfill_bounded(monkeypatch):
     assert await em.backfill(st, ["дом", "баня"], now) == 2
     assert await em.backfill(st, ["дом", "баня"], now) == 2
     assert len(em.missing_days(st, ["дом", "баня"], datetime.fromtimestamp(now / 1000, KYIV).date(), 35)) == 66
+
+
+async def test_curve_repair_once(monkeypatch):
+    calls = []
+
+    async def daily(name, d0, d1):
+        calls.append(d0)
+        return [{"purchase": 1.0, "consumption": 2.0, "generation": 0.0, "grid": 0.0}]
+
+    async def frames(name, day):
+        return []
+    monkeypatch.setattr(deye_api, "daily", daily)
+    monkeypatch.setattr(deye_api, "frames", frames)
+    now = int(ts(2026, 12, 5, 12) * 1000)
+    st = {"days": {"2026-12-04": {"дом": {"curve": False, "final": True}},
+                   "2026-12-03": {"дом": {"curve": True, "final": True}}}}
+    await em.backfill(st, ["дом"], now, limit=1)
+    assert calls == ["2026-12-04"] and st["curve_repair_v"] == 1
+    calls.clear()
+    st["days"]["2026-12-04"]["дом"]["curve"] = False        # still none from Deye
+    await em.backfill(st, ["дом"], now, limit=50)
+    assert "2026-12-04" not in calls                         # repaired once, not forever
