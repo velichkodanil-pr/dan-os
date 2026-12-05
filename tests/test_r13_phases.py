@@ -182,7 +182,7 @@ def _fill_november(state):
             "load_day": 8.0, "load_night": 4.0, "final": True}
 
 
-def test_month_text_bill_and_xlsx(monkeypatch):
+def test_month_text_bill(monkeypatch):
     monkeypatch.setattr(phases, "GAP_CAP_S", 3600)
     state = {}
     _fill_november(state)
@@ -193,16 +193,7 @@ def test_month_text_bill_and_xlsx(monkeypatch):
     bill = n["day"] * 4.32 + n["night"] * 2.16
     assert "Сусід (L2) — рахунок" in text and f"До оплати: {phases.uah2(bill)}" in text
     assert "Будинок (L3)" in text and "L1" not in text.split("⚖️")[1].split("\n")[0]
-    assert "Фактично за мережу" in text
-    from openpyxl import load_workbook
-    wb = load_workbook(io.BytesIO(phases.build_xlsx(state, "дом", 2026, 11, now)))
-    assert wb.sheetnames == ["Підсумок", "По днях", "По годинах", "Місяці", "Тарифи"]
-    days = wb["По днях"]
-    assert days.cell(row=1, column=3).value == "Сусід день, кВт·год"
-    assert days.max_row == 1 + 30 + 1                      # header, 30 days, total
-    assert days.cell(row=32, column=1).value == "Разом"
-    assert days.cell(row=32, column=6).value == pytest.approx(bill)
-    assert wb["Підсумок"].cell(row=5, column=2).value == "Сусід"
+    assert "Фактично за мережу" in text and "у файлі" not in text
 
 
 async def test_run_sends_last_month_once(monkeypatch):
@@ -214,18 +205,15 @@ async def test_run_sends_last_month_once(monkeypatch):
     monkeypatch.setattr(phases, "live_readings", no_live)
     state = {"phase_tries": {}}
     _fill_november(state)
-    sent, files = [], []
+    sent = []
 
     async def send(text, silent=True):
         sent.append(text)
-
-    async def send_file(name, data, caption):
-        files.append(name)
     now = ms(2026, 12, 5, 12)
     for _ in range(40):
-        await phases.run(state, now, send, send_file)
+        await phases.run(state, now, send, "https://docs.google.com/spreadsheets/d/X")
     assert len(sent) == 1 and sent[0].startswith("🧾")
-    assert files == []                                   # no Excel: Google Sheets (owner)
+    assert "Google Таблиці" in sent[0] and "spreadsheets/d/X" in sent[0]
     assert state["phase_months"]["2026-11"]["дом"]["L2"]["kwh"] > 0
 
 

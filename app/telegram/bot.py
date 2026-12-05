@@ -242,13 +242,6 @@ class _PowerSender:
                               disable_notification=silent)
         return msg.message_id
 
-    async def send_file(self, name: str, data: bytes, caption: str = "",
-                        silent: bool = True) -> None:
-        from aiogram.types import BufferedInputFile
-        await bot_instance.send_document(self.chat_id, BufferedInputFile(data, filename=name),
-                                         caption=caption or None,
-                                         disable_notification=silent)
-
     async def edit(self, message_id: int, text: str) -> bool:
         try:
             await bot_instance.edit_message_text(text, chat_id=self.chat_id,
@@ -624,7 +617,7 @@ async def cmd_connect_google(message: Message) -> None:
         "Тисни кнопку й обери акаунт (можна додати кілька — кожен прохід "
         "додає ще один). На екрані дозволів постав УСІ галочки: перегляд "
         "календаря, події календаря (для відповідей на запрошення), "
-        "Gmail (читання і чернетки), Drive (читання). "
+        "Gmail (читання і чернетки), Drive (читання + файли, які створив бот). "
         "Попередження «Google hasn't verified» — нормально для власного "
         "застосунку: Продовжити.", reply_markup=kb)
 
@@ -1968,12 +1961,13 @@ async def cmd_energy(message: Message) -> None:
     await send_html(bot_instance, message.chat.id, text)
 
 
-def _ph_kb(year: int, month: int) -> InlineKeyboardMarkup:
+def _ph_kb(year: int, month: int, sheet_url: str | None) -> InlineKeyboardMarkup:
     from app.core.energy_money import MONTHS_UA
     prev_y, prev_m = (year, month - 1) if month > 1 else (year - 1, 12)
+    first = (InlineKeyboardButton(text="📊 Google Таблиця", url=sheet_url) if sheet_url
+             else InlineKeyboardButton(text="📊 Вести в Google Таблиці", callback_data="ps:new"))
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=f"📎 Excel · {MONTHS_UA[month]}",
-                             callback_data=f"ph:x:{year}-{month:02d}"),
+        first,
         InlineKeyboardButton(text=f"🧾 {MONTHS_UA[prev_m].capitalize()}",
                              callback_data=f"ph:m:{prev_y}-{prev_m:02d}"),
     ]])
@@ -1986,24 +1980,25 @@ async def _phases_state():
         return copy.deepcopy(await power.load(db))  # read-only: the tick owns writes
 
 
-async def _phases_month(chat_id: int, year: int, month: int, with_text: bool) -> None:
-    """A month's phase report (text) and/or its Excel file, on demand."""
+async def _sheet_url() -> str | None:
+    from app.core import phase_sheet
+    async with database.session() as db:
+        return await phase_sheet.link(db)
+
+
+async def _phases_month(chat_id: int, year: int, month: int) -> None:
+    """A month's phase report on demand (+ the Google Sheet link)."""
     from datetime import datetime, timezone
-    from aiogram.types import BufferedInputFile
     from app.core import phases
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     state = await _phases_state()
+    url = await _sheet_url()
     sent = False
     for st in phases.labels():
         await phases.ensure_month(state, st, year, month, now_ms)
-        if with_text:
-            text = phases.month_text(state, st, year, month, now_ms)
-            if text:
-                await send_html(bot_instance, chat_id, text)
-        if phases.month_recs(state, st, year, month, now_ms):
-            await bot_instance.send_document(
-                chat_id, BufferedInputFile(phases.build_xlsx(state, st, year, month, now_ms),
-                                           filename=phases.xlsx_name(st, year, month)))
+        text = phases.month_text(state, st, year, month, now_ms)
+        if text:
+            await send_html(bot_instance, chat_id, text + "\n" + phases.sheet_line(url))
             sent = True
     if not sent:
         await bot_instance.send_message(chat_id, "Даних по фазах за цей місяць немає.")
@@ -2012,7 +2007,7 @@ async def _phases_month(chat_id: int, year: int, month: int, with_text: bool) ->
 @router.message(Command("phases"))
 async def cmd_phases(message: Message) -> None:
     """R13: per-phase load of a three-phase station — now, today, the month
-    so far (`/phases prev` — last month's report + Excel)."""
+    so far (`/phases prev` — last month's report)."""
     if not _is_owner(message):
         return
     from datetime import datetime, timedelta, timezone
@@ -2026,25 +2021,87 @@ async def cmd_phases(message: Message) -> None:
     await message.answer("⏳ Збираю дані Deye по фазах…")
     if any(w in low for w in ("prev", "минулий", "попередній")):
         ref = today.replace(day=1) - timedelta(days=1)
-        await _phases_month(message.chat.id, ref.year, ref.month, with_text=True)
+        await _phases_month(message.chat.id, ref.year, ref.month)
         return
     state = await _phases_state()
     by, readings = await phases.live_readings()
+    url = await _sheet_url()
     for st in phases.labels():
         text = await phases.overview(state, st, now_ms, by, readings)
         await send_html(bot_instance, message.chat.id, text,
-                        reply_markup=_ph_kb(today.year, today.month))
+                        reply_markup=_ph_kb(today.year, today.month, url))
 
 
 async def _ph_callback(cb: CallbackQuery, parts: list[str]) -> None:
     try:
         year, month = (int(x) for x in parts[2].split("-"))
-        kind = parts[1]
     except (IndexError, ValueError):
         await cb.answer("Невідома дія")
         return
     await cb.answer("⏳ Готую…")
-    await _phases_month(cb.message.chat.id, year, month, with_text=kind == "m")
+    if parts[1] == "x":   # old «Excel» button — the log lives in Google Sheets now
+        await cb.message.answer("Тепер по днях — у Google Таблиці: /phases_sheet")
+        return
+    await _phases_month(cb.message.chat.id, year, month)
+
+
+def _ps_kb(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Створити таблицю", callback_data=f"ps:ok:{token}"),
+        InlineKeyboardButton(text="❌ Ні", callback_data="ps:no"),
+    ]])
+
+
+async def _phases_sheet_flow(chat_id: int, user_id: int) -> None:
+    from datetime import datetime, timezone
+    from app.core import phase_sheet
+    from app.core.domains import Domain
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    async with database.session() as db:
+        res = await phase_sheet.preview(db, user_id, now_ms)
+    kb = None
+    if res["state"] == "preview":
+        kb = _ps_kb(res["token"])
+    elif res["state"] in ("reconnect", "no_account"):
+        # the phases are personal-domain data: the account is the personal one
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="🔐 Дозволити Google Таблиці",
+            url=google_client.auth_url(user_id, Domain.PERSONAL))]])
+    await send_html(bot_instance, chat_id, res["text"], reply_markup=kb)
+
+
+@router.message(Command("phases_sheet"))
+async def cmd_phases_sheet(message: Message) -> None:
+    """R13.4: keep the phases of Дом in a Google Sheet (preview → button).
+    /phases_sheet stop — stop updating (the file stays)."""
+    if not _is_owner(message):
+        return
+    from app.core import phase_sheet
+    if "stop" in (message.text or "").lower():
+        async with database.session() as db:
+            await message.answer(await phase_sheet.stop(db))
+        return
+    await _phases_sheet_flow(message.chat.id, message.from_user.id)
+
+
+async def _ps_callback(cb: CallbackQuery, parts: list[str]) -> None:
+    from datetime import datetime, timezone
+    from app.core import phase_sheet
+    await cb.answer()
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    if len(parts) > 1 and parts[1] == "new":
+        await _phases_sheet_flow(cb.message.chat.id, cb.from_user.id)
+        return
+    if len(parts) > 2 and parts[1] == "ok":
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        async with database.session() as db:
+            text, _ = await phase_sheet.apply(db, cb.from_user.id, parts[2], now_ms)
+        await send_html(bot_instance, cb.message.chat.id, text)
+        return
+    await cb.message.answer("Скасовано — таблицю не створював.")
 
 
 def _pc_kb(token: str) -> InlineKeyboardMarkup:
@@ -2274,7 +2331,8 @@ _COMMAND_HELP = (
     "<b>Вартість:</b> /usage [днів] — токени й $ по функціях і моделях\n"
     "<b>Дім:</b> /power — чи є світло (закріп оновлюється сам) · /power_here — "
     "перенести дашборд у цей чат · /energy "
-    "[month | prev] · /phases [prev] — фази: сусід / будинок, рахунок і Excel · "
+    "[month | prev] · /phases [prev] — фази: сусід / будинок, рахунок · "
+    "/phases_sheet [stop] — фази в Google Таблиці · "
     "/precharge [год] | stop\n"
     "<b>Знання:</b> /kb · /wiki · /wiki_build · /wiki_lint · /drive · "
     "/drive_all · /kb_security_scan · /kb_quarantine\n"
@@ -2391,6 +2449,9 @@ async def on_callback(cb: CallbackQuery) -> None:
         return
     if action == "ph":  # R13 phase reports — a month, not a UUID
         await _ph_callback(cb, parts)
+        return
+    if action == "ps":  # R13.4 phases Google Sheet — token, not a UUID
+        await _ps_callback(cb, parts)
         return
     if action == "dom":  # domain-switch button — value is not a UUID
         try:

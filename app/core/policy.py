@@ -58,6 +58,9 @@ _RULES: dict[str, tuple[str, bool, bool]] = {
     # R8.2: inverter time-of-use write (grid pre-charge) — preview + button,
     # original table restored on schedule; voltage-SOC stations excluded.
     "inverter.control": ("L3", True, True),
+    # R13.4: the phases Google Sheet — created after preview + button; that
+    # one approval covers keeping THAT bot-created file in sync (drive.file).
+    "phases.sheet": ("L3", True, True),
     "email.send": ("L4", False, True),
     "crm.write": ("L4", False, True),
     "post.publish": ("L4", False, True),

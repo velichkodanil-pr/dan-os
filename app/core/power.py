@@ -462,13 +462,8 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
         except Exception:
             logger.exception("power: energy pass failed")
         try:
-            from app.core import phases
-            send_file = getattr(sender, "send_file", None)
-
-            async def _file(name: str, data: bytes, caption: str) -> None:
-                if send_file is not None:
-                    await send_file(name, data, caption)
-            await phases.run(state, now_ms, _send, _file)
+            from app.core import phase_sheet, phases
+            await phases.run(state, now_ms, _send, await phase_sheet.link(db))
         except Exception:
             logger.exception("power: phases pass failed")
     await save(db, state)
@@ -482,6 +477,11 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
             await db.commit()   # release the row lock
     except Exception:
         logger.exception("power: precharge pass failed")
+    try:   # R13.4: the owner-approved phases Google Sheet, rows that changed
+        from app.core import phase_sheet
+        await phase_sheet.sync(db, state, now_ms, lambda t: _send(t, True))
+    except Exception:
+        logger.exception("power: phase sheet sync failed")
     return state
 
 

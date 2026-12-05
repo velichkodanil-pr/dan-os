@@ -2,6 +2,25 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-05 — R13.4 phases log in Google Sheets (not Excel)
+
+Owner: «давай не в ексель, а веди в гугл таблицях». The .xlsx is gone.
+- OAuth adds `drive.file` (only files the bot creates; no write access to
+  any other file). The owner reconnects the personal account once.
+- `/phases_sheet` → preview (account, tabs, what the bot will write) → ✅.
+  Policy «phases.sheet» L3: that one approval covers creating THE file and
+  keeping it in sync (changed day rows, new month rows) — nothing else.
+  `/phases_sheet stop` ends it; the bot never deletes the file. Create /
+  stop are audited; syncs are logged (count only).
+- Tabs: Дні (values, date-sorted, permanent history — not bound by the
+  40-day state window), Місяці + Рахунок сусіда (SUMIFS formulas, live;
+  «Оплачено» / «Дата оплати» are the owner's columns, never written),
+  Тарифи, chart sheet. Locale en_GB so API formulas parse with commas.
+- The file lands in the Drive root (drive.file cannot write into folders
+  the bot did not create); moving it keeps access.
+- If the Google project has the Sheets API disabled, the bot replies with
+  Google's own «Enable» link.
+
 ## 2026-12-05 — R13 per-phase load of Дом (neighbour on L2)
 
 Owner: «Зроби класну інформативну звітність для Телеграма. А також файл щоб
@@ -21,11 +40,8 @@ single-phase 6 kW — no phases.
   neighbour's month-to-date, `/phases` (now, today, month, per-day table +
   buttons Excel / last month), `/phases prev`; on the 1st (and once after
   deploy for the previous month) the month report + Excel to the dashboard.
-- The tracking file is an .xlsx sent by the bot (sheets: summary + bill, per
-  day + chart, per hour + chart, months, tariffs). Values, not formulas —
-  phone viewers do not recalculate. A Google Sheet the bot keeps updated
-  needs a Drive/Sheets write scope (today drive.readonly) + an L-level for
-  writing an owner file — later round if wanted.
+- Tracking file: first an .xlsx; replaced the same day by a Google Sheet
+  (R13.4).
 - Deferred: phase imbalance / voltage-sag pushes, Mini App phase charts.
 - Found on the way (r13.2): since 04.12.2026 Deye refuses granularity-1
   history without `endAt` (code 2101006) — /station/history (R10 day/night

@@ -25,7 +25,6 @@ shows the share of what the station really paid the grid operator
 (purchase by zone × the phase's share of consumption in that zone).
 """
 import html
-import io
 import logging
 from calendar import monthrange
 from datetime import date, datetime, timedelta
@@ -569,7 +568,7 @@ def month_text(state: dict, st: str, year: int, month: int, now_ms: int) -> str 
                  f"{settings.power_night_to:02d}) {tn:g} грн/кВт·год. Фази — з Deye, звірені з добовим "
                  f"споживанням станції."
                  + (f" {samples} дн. пораховано з замірів бота." if samples else "")
-                 + " Деталі по днях — у файлі.</i>")
+                 + "</i>")
     return "\n".join(lines)
 
 
@@ -601,211 +600,15 @@ def month_due(state: dict, now_ms: int) -> tuple[int, int] | None:
     return None if left else (prev.year, prev.month)
 
 
-# ---------- Excel ----------
-
-def xlsx_name(st: str, year: int, month: int) -> str:
-    return f"Фази_{st.capitalize()}_{year}-{month:02d}.xlsx"
-
-
-def build_xlsx(state: dict, st: str, year: int, month: int, now_ms: int) -> bytes:
-    """The tracking file: summary, per day, per hour, months, tariffs.
-    Values, not formulas — phone viewers do not recalculate."""
-    from openpyxl import Workbook
-    from openpyxl.chart import BarChart, Reference
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.utils import get_column_letter
-    from app.core import energy_money as em
-    MONTHS_UA, _ = _months()
-    names = labels()[st]
-    pairs = month_recs(state, st, year, month, now_ms)
-    T = total([r for _, r in pairs])
-    cols = shown(names, T)
-    share = grid_share(state, st, pairs)
-    td, tn = settings.power_tariff_uah, settings.power_tariff_night_uah
-
-    bold = Font(bold=True)
-    head_fill = PatternFill("solid", fgColor="DDE7F0")
-    bill_fill = PatternFill("solid", fgColor="FFF2CC")
-    thin = Side(style="thin", color="BFBFBF")
-    box = Border(top=thin, bottom=thin, left=thin, right=thin)
-    KWH, MONEY = "0.00", '#,##0.00'
-
-    def header(ws, row, values):
-        for i, v in enumerate(values, 1):
-            c = ws.cell(row=row, column=i, value=v)
-            c.font, c.fill, c.border = bold, head_fill, box
-            c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
-
-    def widths(ws, w):
-        for i, x in enumerate(w, 1):
-            ws.column_dimensions[get_column_letter(i)].width = x
-
-    wb = Workbook()
-    # 1. Summary
-    ws = wb.active
-    ws.title = "Підсумок"
-    ws["A1"] = f"Фази · {st.capitalize()} · {MONTHS_UA[month]} {year}"
-    ws["A1"].font = Font(bold=True, size=14)
-    ws["A2"] = (f"Днів із даними: {len(pairs)} з {monthrange(year, month)[1]} · сформовано "
-                f"{datetime.fromtimestamp(now_ms / 1000, _tz()).strftime('%d.%m.%Y %H:%M')}")
-    header(ws, 4, ["Фаза", "Назва", "День, кВт·год", "Ніч, кВт·год", "Разом, кВт·год",
-                   "За тарифом, грн", "Частка, %", "З батарей, кВт·год", "Пік, кВт",
-                   "Пік — коли", "Середньо, кВт·год/день", "≈ частка оплати мережі, грн"])
-    all_kwh = sum(T[p]["kwh"] for p in PHASES) or 1.0
-    row = 5
-    for p in cols:
-        o = T[p]
-        vals = [p, names[p], o["day"], o["night"], o["kwh"], o["uah"], o["kwh"] / all_kwh * 100,
-                o["off"], o["peak_w"] / 1000, _when_txt(o["peak_ts"]),
-                o["kwh"] / max(1, len(pairs)), share[p]]
-        for i, v in enumerate(vals, 1):
-            c = ws.cell(row=row, column=i, value=v)
-            c.border = box
-            if i in (3, 4, 5, 8, 11):
-                c.number_format = KWH
-            elif i in (6, 12):
-                c.number_format = MONEY
-            elif i in (7, 9):
-                c.number_format = "0.0"
-        row += 1
-    row += 1
-    for p in cols:
-        if names[p] != p and "сус" in names[p].casefold():
-            o = T[p]
-            for label, val, fmt in ((f"Рахунок: {names[p]} ({p})", None, None),
-                                    (f"День {o['day']:.2f} кВт·год × {td:g}", o["day"] * td, MONEY),
-                                    (f"Ніч {o['night']:.2f} кВт·год × {tn:g}", o["night"] * tn, MONEY),
-                                    ("До оплати, грн", o["uah"], MONEY)):
-                a = ws.cell(row=row, column=1, value=label)
-                b = ws.cell(row=row, column=5, value=val)
-                a.fill = b.fill = bill_fill
-                if val is None or label.startswith("До оплати"):
-                    a.font = b.font = bold
-                if fmt:
-                    b.number_format = fmt
-                row += 1
-            row += 1
-    ws.cell(row=row, column=1, value=f"Тариф: день {td:g} грн/кВт·год · ніч "
-                                     f"({settings.power_night_from:02d}:00–{settings.power_night_to:02d}:00) "
-                                     f"{tn:g} грн/кВт·год")
-    ws.cell(row=row + 1, column=1, value="«За тарифом» — скільки ця фаза коштувала б із мережі. "
-                                         "«≈ частка оплати мережі» — фактична купівля станції за "
-                                         "зонами, поділена пропорційно споживанню фаз.")
-    widths(ws, [8, 14, 12, 12, 13, 14, 10, 13, 9, 14, 14, 16])
-    ws.row_dimensions[4].height = 45
-    ws.freeze_panes = "A5"
-
-    # 2. Per day
-    wd = wb.create_sheet("По днях")
-    hdr = ["Дата", "День"]
-    for p in cols:
-        nm = names[p]
-        hdr += [f"{nm} день, кВт·год", f"{nm} ніч, кВт·год", f"{nm} разом, кВт·год",
-                f"{nm}, грн", f"{nm} з батарей, кВт·год"]
-    hdr += ["Станція (Deye), кВт·год", "Куплено з мережі, кВт·год", "Без світла, год", "Джерело"]
-    header(wd, 1, hdr)
-    r_i = 2
-    for d, r in pairs:
-        s_ms, e_ms = day_ms(d)
-        off_h = sum(b - a for a, b in outages(state, st, s_ms, e_ms)) / 3_600_000
-        e = em.get(state, d.isoformat(), st) or {}
-        vals: list = [d, WEEKDAYS[d.weekday()]]
-        for p in cols:
-            o = r[p]
-            vals += [o["day"], o["night"], o["day"] + o["night"], tariff_uah(o), o["off"]]
-        vals += [e.get("cons"), e.get("buy"), round(off_h, 2),
-                 "Deye" if r.get("src") == "deye" else "заміри бота"]
-        for i, v in enumerate(vals, 1):
-            c = wd.cell(row=r_i, column=i, value=v)
-            c.border = box
-            if i == 1:
-                c.number_format = "DD.MM.YYYY"
-            elif isinstance(v, float):
-                c.number_format = MONEY if (i - 3) % 5 == 3 and i < 3 + 5 * len(cols) else KWH
-        r_i += 1
-    tot = ["Разом", ""]
-    for p in cols:
-        o = T[p]
-        tot += [o["day"], o["night"], o["kwh"], o["uah"], o["off"]]
-    tot += [sum((em.get(state, d.isoformat(), st) or {}).get("cons") or 0 for d, _ in pairs),
-            sum((em.get(state, d.isoformat(), st) or {}).get("buy") or 0 for d, _ in pairs), None, ""]
-    for i, v in enumerate(tot, 1):
-        c = wd.cell(row=r_i, column=i, value=v)
-        c.font, c.fill, c.border = bold, head_fill, box
-        if isinstance(v, float):
-            c.number_format = MONEY if (i - 3) % 5 == 3 and i < 3 + 5 * len(cols) else KWH
-    widths(wd, [11, 5] + [10, 10, 10, 10, 11] * len(cols) + [12, 12, 10, 11])
-    wd.row_dimensions[1].height = 48
-    wd.freeze_panes = "C2"
-    if pairs:
-        ch = BarChart()
-        ch.type, ch.grouping, ch.overlap = "col", "stacked", 100
-        ch.title, ch.y_axis.title = "Споживання по фазах, кВт·год/день", "кВт·год"
-        for j, p in enumerate(cols):
-            col = 3 + j * 5 + 2
-            ch.add_data(Reference(wd, min_col=col, min_row=1, max_row=1 + len(pairs)),
-                        titles_from_data=True)
-        ch.set_categories(Reference(wd, min_col=1, min_row=2, max_row=1 + len(pairs)))
-        ch.height, ch.width = 9, 22
-        wd.add_chart(ch, f"A{r_i + 3}")
-
-    # 3. Per hour
-    wh = wb.create_sheet("По годинах")
-    header(wh, 1, ["Година"] + [f"{names[p]}, кВт (середнє)" for p in cols])
-    n = max(1, len(pairs))
-    for h in range(24):
-        wh.cell(row=h + 2, column=1, value=f"{h:02d}:00")
-        for j, p in enumerate(cols):
-            c = wh.cell(row=h + 2, column=j + 2, value=T[p]["hours"][h] / n)
-            c.number_format = "0.000"
-    widths(wh, [9] + [16] * len(cols))
-    wh.row_dimensions[1].height = 32
-    ch = BarChart()
-    ch.type, ch.title, ch.y_axis.title = "col", "Середнє навантаження по годинах", "кВт"
-    ch.add_data(Reference(wh, min_col=2, max_col=1 + len(cols), min_row=1, max_row=25),
-                titles_from_data=True)
-    ch.set_categories(Reference(wh, min_col=1, min_row=2, max_row=25))
-    ch.height, ch.width = 9, 22
-    wh.add_chart(ch, "F2")
-
-    # 4. Months (kept for good)
-    wm = wb.create_sheet("Місяці")
-    mh = ["Місяць"]
-    for p in cols:
-        mh += [f"{names[p]}, кВт·год", f"{names[p]}, грн"]
-    header(wm, 1, mh + ["Днів"])
-    months = {k: v[st] for k, v in sorted(state.get("phase_months", {}).items()) if st in v}
-    months[f"{year}-{month:02d}"] = {p: {"kwh": T[p]["kwh"], "uah": T[p]["uah"]} for p in PHASES} \
-        | {"_days": len(pairs)}
-    for i, (ym, m) in enumerate(sorted(months.items()), 2):
-        y, mo = int(ym[:4]), int(ym[5:])
-        wm.cell(row=i, column=1, value=f"{MONTHS_UA[mo]} {y}")
-        for j, p in enumerate(cols):
-            a = wm.cell(row=i, column=2 + 2 * j, value=(m.get(p) or {}).get("kwh"))
-            b = wm.cell(row=i, column=3 + 2 * j, value=(m.get(p) or {}).get("uah"))
-            a.number_format, b.number_format = KWH, MONEY
-        wm.cell(row=i, column=2 + 2 * len(cols),
-                value=m.get("_days") or next((m[p].get("days") for p in PHASES
-                                              if isinstance(m.get(p), dict) and m[p].get("days")), None))
-    widths(wm, [16] + [13, 12] * len(cols) + [7])
-
-    # 5. Tariffs
-    wt = wb.create_sheet("Тарифи")
-    for i, (k, v) in enumerate((("День, грн/кВт·год", td), ("Ніч, грн/кВт·год", tn),
-                                ("Ніч з", f"{settings.power_night_from:02d}:00"),
-                                ("Ніч до", f"{settings.power_night_to:02d}:00")), 1):
-        wt.cell(row=i, column=1, value=k).font = bold
-        wt.cell(row=i, column=2, value=v)
-    widths(wt, [20, 10])
-
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+def sheet_line(url: str | None) -> str:
+    if url:
+        return f"📊 По днях — у <a href=\"{html.escape(url)}\">Google Таблиці</a>"
+    return "📊 Вести по днях у Google Таблиці: /phases_sheet"
 
 
 # ---------- one pass from power.tick ----------
 
-async def run(state: dict, now_ms: int, send, send_file) -> None:
+async def run(state: dict, now_ms: int, send, sheet_url: str | None = None) -> None:
     """Sample the live phases, backfill past days, send last month's report
     + file once. Isolated: never raises."""
     if not labels():
@@ -831,7 +634,7 @@ async def run(state: dict, now_ms: int, send, send_file) -> None:
                 if text is None:
                     continue
                 state["phase_month_report"] = f"{y}-{m:02d}"
-                await send(text.replace(" Деталі по днях — у файлі.", ""), True)
+                await send(text + "\n" + sheet_line(sheet_url), True)
                 remember_month(state, st, y, m, now_ms)
                 logger.info("phases: monthly report sent for %s %d-%02d", st, y, m)
     except Exception:

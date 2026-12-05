@@ -28,7 +28,9 @@ SCOPES = ("openid email "
           "https://www.googleapis.com/auth/calendar.events "
           "https://www.googleapis.com/auth/gmail.readonly "
           "https://www.googleapis.com/auth/gmail.compose "
-          "https://www.googleapis.com/auth/drive.readonly")
+          "https://www.googleapis.com/auth/drive.readonly "
+          # R13.4: only files the bot itself creates (the phases Google Sheet)
+          "https://www.googleapis.com/auth/drive.file")
 
 
 def _fernet() -> Fernet:

@@ -13,6 +13,13 @@ and NEXT._
 
 
 
+## R13.4 — Phases log in Google Sheets: CODE COMPLETE, PUSHED 2026-12-05
+
+`app/core/phase_sheet.py` (create / push / sync, mocked Sheets API in
+`tests/test_r134_phase_sheet.py`, 6); scope drive.file; policy phases.sheet
+L3; `/phases_sheet [stop]`, ps: buttons; sync from power.tick after save.
+Excel removed. Not yet live: needs the owner's reconnect + ✅.
+
 ## R13 — Phases of Дом (neighbour on L2): CODE COMPLETE, PUSHED 2026-12-05
 
 `app/core/phases.py`; deye_api.phase_watts / parse_device_history /

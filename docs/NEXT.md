@@ -1,14 +1,19 @@
 # NEXT — the one authorized round
 
-## Round 13 — Phases of Дом: neighbour bill + Excel (CURRENT, pushed)
+## Round 13 — Phases of Дом: neighbour bill + Google Sheet (CURRENT, pushed)
+
+0. `/phases_sheet` → «🔐 Дозволити Google Таблиці» (reconnect the personal
+   account, all boxes) → `/phases_sheet` again → ✅. If the bot answers with
+   an «Enable Sheets API» link — press Enable, retry. Within ~5 min the
+   sheet has every computed day (from 1.11); move it into «Мій диск/Claude».
 
 1. Railway logs: `deye device/history` — first/last frame time (local
    «00:0x … 23:5x» or epoch) and item shape; `phases: backfilled`.
 2. Within ~1 h after deploy: «🧾 Фази · Дом · листопад 2026» + Excel in the
-   dashboard chat (last month, once). Check the neighbour's kWh against the
+   dashboard chat (last month, once) — text + link to the sheet, no file. Check the neighbour's kWh against the
    Deye app (device → LoadPowerL2 curve).
 3. Card: line «🏘 Фази Дом: 👤 Сусід … · 🏡 Будинок … кВт».
-4. `/phases`, buttons «📎 Excel» / last month; 21:00 report has the block.
+4. `/phases`, buttons «📊 Google Таблиця» / last month; 21:00 report has the block.
 
 ## Round 10 — Grid money by zone + monthly report (CURRENT, pushed)
 
