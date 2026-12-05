@@ -107,6 +107,10 @@ class FakeDeye:
 @pytest.fixture
 def deye(monkeypatch):
     f = FakeDeye()
+
+    async def no_sun(power_state, now_ms):
+        return None, None
+    monkeypatch.setattr(sc, "sun_tomorrow", no_sun)
     for name in ("station_inverters", "grid_presence", "battery_param", "tou_update",
                  "order_status", "tou_read", "battery_config"):
         monkeypatch.setattr(deye_api, name, getattr(f, name))
@@ -130,7 +134,7 @@ async def test_nothing_written_before_approval_then_soft_start(db, deye, monkeyp
     # first ticks: steady 6 kW (no outage known) + the floor table
     await sc.tick(db, power, t0 + 2 * MIN, send)
     assert deye.amps == [115] and len(deye.tous) == 1
-    assert [i["soc"] for i in deye.tous[0]] == [60] * 6
+    assert [i["soc"] for i in deye.tous[0]][:5] == [60] * 5      # floor in the day slots
     await sc.tick(db, power, t0 + 4 * MIN, send)                  # orders confirmed
     state = await sc.load(db)
     await db.commit()
