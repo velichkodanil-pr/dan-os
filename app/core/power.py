@@ -427,7 +427,13 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
         await ajax_sia.offline_check(db, now_ms, _loud)
     except Exception:
         logger.exception("power: ajax line failed")
-    text = render_card(state, now_ms, live, extra=[ajax_line])
+    phase_line = None
+    try:   # R13: per-phase load of a three-phase station (neighbour on L2)
+        from app.core import phases
+        phase_line = await phases.live_line()
+    except Exception:
+        logger.exception("power: phase line failed")
+    text = render_card(state, now_ms, live, extra=[phase_line, ajax_line])
     await _sync_pin(state, sender, text)
 
     target = decide_push(state, now_ms)
@@ -455,6 +461,16 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
             await energy.run(state, now_ms, live, grid_status, _send, sn_by_name)
         except Exception:
             logger.exception("power: energy pass failed")
+        try:
+            from app.core import phases
+            send_file = getattr(sender, "send_file", None)
+
+            async def _file(name: str, data: bytes, caption: str) -> None:
+                if send_file is not None:
+                    await send_file(name, data, caption)
+            await phases.run(state, now_ms, _send, _file)
+        except Exception:
+            logger.exception("power: phases pass failed")
     await save(db, state)
     try:
         from app.core import precharge
@@ -529,5 +545,11 @@ async def status_text(db, now_ms: int | None = None) -> str:
     from app.core import deye_api
     live = await deye_api.live() if deye_api.enabled() else {}
     from app.core import ajax_sia
+    phase_line = None
+    try:
+        from app.core import phases
+        phase_line = await phases.live_line()
+    except Exception:
+        logger.exception("power: phase line failed")
     return render_card(state, now_ms, live, week=True,
-                       extra=[ajax_sia.card_line(await ajax_sia.load(db), now_ms, _at)])
+                       extra=[phase_line, ajax_sia.card_line(await ajax_sia.load(db), now_ms, _at)])

@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
-APP_VERSION = "r12"
+APP_VERSION = "r13"
 APP_RELEASE = ("R12 — Ajax на дачі: події охорони через SIA DC-09")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     energy_report_time: str = "21:00"        # daily energy report; empty = off
     power_surplus_kw: float = 3.0            # «battery full, sun to spare» push
     power_alerts_minutes: int = 10           # inverter alarm polling
+    # R13: three-phase station → names of its phases (load side), e.g. the
+    # neighbour on L2. «station:Lx=name,…;station2:…». Empty = no phase view.
+    power_phases: str = "дом:L2=Сусід,L3=Будинок"
     precharge_max_hours: int = 6
     # R9: token & cost meter — one owner alert a day above this spend (USD).
     usage_alert_usd_day: float = 5.0

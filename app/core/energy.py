@@ -399,6 +399,11 @@ async def build_report(state: dict, now_ms: int, off_minutes_today: int,
     lines.append(f"🔌 Без світла: сьогодні {dur(off_minutes_today) if off_minutes_today else '0'}"
                  f" · за 7 днів {dur(off_minutes_week) if off_minutes_week else '0'}")
     lines += panel + caps
+    try:   # R13: per-phase block (neighbour on L2) — never costs the report
+        from app.core import phases
+        lines += await phases.daily_block(state, now_ms)
+    except Exception:
+        logger.exception("energy: phase block failed")
     return "\n".join(lines)
 
 

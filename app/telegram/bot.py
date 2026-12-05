@@ -242,6 +242,13 @@ class _PowerSender:
                               disable_notification=silent)
         return msg.message_id
 
+    async def send_file(self, name: str, data: bytes, caption: str = "",
+                        silent: bool = True) -> None:
+        from aiogram.types import BufferedInputFile
+        await bot_instance.send_document(self.chat_id, BufferedInputFile(data, filename=name),
+                                         caption=caption or None,
+                                         disable_notification=silent)
+
     async def edit(self, message_id: int, text: str) -> bool:
         try:
             await bot_instance.edit_message_text(text, chat_id=self.chat_id,
@@ -1961,6 +1968,85 @@ async def cmd_energy(message: Message) -> None:
     await send_html(bot_instance, message.chat.id, text)
 
 
+def _ph_kb(year: int, month: int) -> InlineKeyboardMarkup:
+    from app.core.energy_money import MONTHS_UA
+    prev_y, prev_m = (year, month - 1) if month > 1 else (year - 1, 12)
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=f"📎 Excel · {MONTHS_UA[month]}",
+                             callback_data=f"ph:x:{year}-{month:02d}"),
+        InlineKeyboardButton(text=f"🧾 {MONTHS_UA[prev_m].capitalize()}",
+                             callback_data=f"ph:m:{prev_y}-{prev_m:02d}"),
+    ]])
+
+
+async def _phases_state():
+    import copy
+    from app.core import power
+    async with database.session() as db:
+        return copy.deepcopy(await power.load(db))  # read-only: the tick owns writes
+
+
+async def _phases_month(chat_id: int, year: int, month: int, with_text: bool) -> None:
+    """A month's phase report (text) and/or its Excel file, on demand."""
+    from datetime import datetime, timezone
+    from aiogram.types import BufferedInputFile
+    from app.core import phases
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    state = await _phases_state()
+    sent = False
+    for st in phases.labels():
+        await phases.ensure_month(state, st, year, month, now_ms)
+        if with_text:
+            text = phases.month_text(state, st, year, month, now_ms)
+            if text:
+                await send_html(bot_instance, chat_id, text)
+        if phases.month_recs(state, st, year, month, now_ms):
+            await bot_instance.send_document(
+                chat_id, BufferedInputFile(phases.build_xlsx(state, st, year, month, now_ms),
+                                           filename=phases.xlsx_name(st, year, month)))
+            sent = True
+    if not sent:
+        await bot_instance.send_message(chat_id, "Даних по фазах за цей місяць немає.")
+
+
+@router.message(Command("phases"))
+async def cmd_phases(message: Message) -> None:
+    """R13: per-phase load of a three-phase station — now, today, the month
+    so far (`/phases prev` — last month's report + Excel)."""
+    if not _is_owner(message):
+        return
+    from datetime import datetime, timedelta, timezone
+    from app.core import deye_api, phases
+    if not deye_api.enabled() or not phases.labels():
+        await message.answer("Фази не налаштовані (POWER_PHASES / DEYE_* у Railway).")
+        return
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    today = datetime.fromtimestamp(now_ms / 1000, phases._tz()).date()
+    low = (message.text or "").lower()
+    await message.answer("⏳ Збираю дані Deye по фазах…")
+    if any(w in low for w in ("prev", "минулий", "попередній")):
+        ref = today.replace(day=1) - timedelta(days=1)
+        await _phases_month(message.chat.id, ref.year, ref.month, with_text=True)
+        return
+    state = await _phases_state()
+    by, readings = await phases.live_readings()
+    for st in phases.labels():
+        text = await phases.overview(state, st, now_ms, by, readings)
+        await send_html(bot_instance, message.chat.id, text,
+                        reply_markup=_ph_kb(today.year, today.month))
+
+
+async def _ph_callback(cb: CallbackQuery, parts: list[str]) -> None:
+    try:
+        year, month = (int(x) for x in parts[2].split("-"))
+        kind = parts[1]
+    except (IndexError, ValueError):
+        await cb.answer("Невідома дія")
+        return
+    await cb.answer("⏳ Готую…")
+    await _phases_month(cb.message.chat.id, year, month, with_text=kind == "m")
+
+
 def _pc_kb(token: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="✅ Зарядити", callback_data=f"pc:ok:{token}"),
@@ -2188,7 +2274,8 @@ _COMMAND_HELP = (
     "<b>Вартість:</b> /usage [днів] — токени й $ по функціях і моделях\n"
     "<b>Дім:</b> /power — чи є світло (закріп оновлюється сам) · /power_here — "
     "перенести дашборд у цей чат · /energy "
-    "[month | prev] · /precharge [год] | stop\n"
+    "[month | prev] · /phases [prev] — фази: сусід / будинок, рахунок і Excel · "
+    "/precharge [год] | stop\n"
     "<b>Знання:</b> /kb · /wiki · /wiki_build · /wiki_lint · /drive · "
     "/drive_all · /kb_security_scan · /kb_quarantine\n"
     "<b>Пошта й календар:</b> /reply · /accounts · /connect_google\n"
@@ -2301,6 +2388,9 @@ async def on_callback(cb: CallbackQuery) -> None:
         return
     if action == "pc":  # R8.2 inverter pre-charge — token, not a UUID
         await _pc_callback(cb, parts)
+        return
+    if action == "ph":  # R13 phase reports — a month, not a UUID
+        await _ph_callback(cb, parts)
         return
     if action == "dom":  # domain-switch button — value is not a UUID
         try:

@@ -1,5 +1,15 @@
 # NEXT — the one authorized round
 
+## Round 13 — Phases of Дом: neighbour bill + Excel (CURRENT, pushed)
+
+1. Railway logs: `deye device/history` — first/last frame time (local
+   «00:0x … 23:5x» or epoch) and item shape; `phases: backfilled`.
+2. Within ~1 h after deploy: «🧾 Фази · Дом · листопад 2026» + Excel in the
+   dashboard chat (last month, once). Check the neighbour's kWh against the
+   Deye app (device → LoadPowerL2 curve).
+3. Card: line «🏘 Фази Дом: 👤 Сусід … · 🏡 Будинок … кВт».
+4. `/phases`, buttons «📎 Excel» / last month; 21:00 report has the block.
+
 ## Round 10 — Grid money by zone + monthly report (CURRENT, pushed)
 
 1. 21:00 report: «з мережі (день / ніч)», «Куплено з мережі … разом», saved vs

@@ -2,6 +2,32 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-05 — R13 per-phase load of Дом (neighbour on L2)
+
+Owner: «Зроби класну інформативну звітність для Телеграма. А також файл щоб
+трекать затрати по фазам: L2 — Сусід, L3 — Будинок». Дом's inverter is a
+three-phase Deye 20 kW (fields LoadPowerL1..3, GridVoltageL1..3 …); Баня is
+single-phase 6 kW — no phases.
+- POWER_PHASES «дом:L2=Сусід,L3=Будинок» (default) names the phases; an
+  unnamed phase shows only when it consumes.
+- Per day and phase: kWh by tariff zone, kWh during outages (from batteries),
+  peak, hourly profile — from Deye's device history (/device/history,
+  granularity 1, LoadPowerL1..3); fallback: the tick's own /device/latest
+  readings (no extra call). Scaled to Deye's daily consumption (R10 rule).
+- Money per phase = day kWh × 4.32 + night kWh × 2.16 — the neighbour's bill
+  (what the line would cost from the grid). The month report also shows the
+  station's real grid purchase split by each phase's share per zone (≈).
+- Telegram: card line «🏘 Фази», a block in the 21:00 report with the
+  neighbour's month-to-date, `/phases` (now, today, month, per-day table +
+  buttons Excel / last month), `/phases prev`; on the 1st (and once after
+  deploy for the previous month) the month report + Excel to the dashboard.
+- The tracking file is an .xlsx sent by the bot (sheets: summary + bill, per
+  day + chart, per hour + chart, months, tariffs). Values, not formulas —
+  phone viewers do not recalculate. A Google Sheet the bot keeps updated
+  needs a Drive/Sheets write scope (today drive.readonly) + an L-level for
+  writing an owner file — later round if wanted.
+- Deferred: phase imbalance / voltage-sag pushes, Mini App phase charts.
+
 ## 2026-12-03 — R12 Ajax hub at the dacha via SIA DC-09
 
 Owner chose the recommended path («роби як рекомендуєш»): the hub's

@@ -13,6 +13,14 @@ and NEXT._
 
 
 
+## R13 — Phases of Дом (neighbour on L2): CODE COMPLETE, PUSHED 2026-12-05
+
+`app/core/phases.py`; deye_api.phase_watts / parse_device_history /
+device_frames; card line, 21:00 block, monthly report + .xlsx via power.tick;
+`/phases [prev]` + ph: buttons. Tests `tests/test_r13_phases.py` (11). Full
+suite 504 passed (test_r61d deselected: its 2 date-dependent failures are
+pre-existing). Live check of /device/history shape pending (NEXT R13).
+
 ## R10 — Grid money by zone + monthly report: CODE COMPLETE, PUSHED 2026-11-29
 
 `app/core/energy_money.py`; daily report rebuilt on it; monthly report via

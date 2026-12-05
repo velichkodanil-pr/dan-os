@@ -36,7 +36,7 @@ def _log_shape(path: str, data: dict) -> None:
     body = data.get("data") if isinstance(data.get("data"), dict) else data
     keys = sorted(k for k in body.keys() if k not in ("requestId",))
     for list_key in ("stationDataItems", "stationAlertItems", "alertList",
-                     "timeUseSettingItems", "stationList"):
+                     "timeUseSettingItems", "stationList", "dataList"):
         rows = body.get(list_key)
         if isinstance(rows, list) and rows and isinstance(rows[0], dict):
             keys.append(f"{list_key}[0]:" + ",".join(sorted(rows[0].keys())))
@@ -300,6 +300,93 @@ async def frames(name: str, day: str) -> list[dict]:
     return out
 
 
+PHASE_POINTS = {"L1": "LoadPowerL1", "L2": "LoadPowerL2", "L3": "LoadPowerL3"}
+
+
+def phase_watts(values: dict[str, tuple]) -> dict[str, float] | None:
+    """Per-phase load (W) of a three-phase inverter from /device/latest
+    fields; None for single-phase models (no LoadPowerL1..3)."""
+    out = {}
+    for ph, key in PHASE_POINTS.items():
+        if key in values:
+            try:
+                out[ph] = float(values[key][0])
+            except (TypeError, ValueError):
+                continue
+    return out or None
+
+
+def _when(v) -> float | None:
+    """Device-history frame time: epoch (s / ms) or a station-local
+    «yyyy-MM-dd HH:mm[:ss]» (no zone given → Europe/Kyiv, the station's own)."""
+    if v is None or v == "":
+        return None
+    try:
+        f = float(v)
+        return f / 1000 if f > 1e11 else f
+    except (TypeError, ValueError):
+        pass
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    try:
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo(settings.tz_name))
+    return dt.timestamp()
+
+
+def parse_device_history(data: dict | None, points: list[str]) -> list[dict]:
+    """/device/history (granularity 1) → [{"ts": s, point: value}], sorted.
+    Tolerant: the spec says dataList[].time + itemList of maps, the example
+    shows collectionTime + itemList of {key, value, unit}. Pure — tested."""
+    out = []
+    for r in _items(data, "dataList"):
+        ts = _when(r.get("time") or r.get("collectionTime") or r.get("timeStamp"))
+        if ts is None:
+            continue
+        f: dict = {"ts": ts}
+        items = r.get("itemList") or []
+        if isinstance(items, dict):
+            items = [items]
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            pairs = [(it.get("key"), it.get("value"))] if "key" in it else list(it.items())
+            for k, v in pairs:
+                if k in points:
+                    try:
+                        f[k] = float(v)
+                    except (TypeError, ValueError):
+                        pass
+        if len(f) > 1:
+            out.append(f)
+    return sorted(out, key=lambda f: f["ts"])
+
+
+_dev_hist_logged = {"done": False}
+
+
+async def device_frames(sn: str, day: str, points: list[str]) -> list[dict]:
+    """Deye's own per-device curve for one date (yyyy-MM-dd)."""
+    data = await call("/device/history", {"deviceSn": sn, "deviceType": "INVERTER",
+                                          "granularity": 1, "startAt": day,
+                                          "measurePoints": list(points)})
+    rows = _items(data, "dataList")
+    if rows and not _dev_hist_logged["done"]:
+        _dev_hist_logged["done"] = True
+        first, last = rows[0], rows[-1]
+        logger.info("deye device/history %s %s: %d rows, first time=%r last time=%r item0=%r",
+                    sn, day, len(rows), first.get("time") or first.get("collectionTime"),
+                    last.get("time") or last.get("collectionTime"),
+                    (first.get("itemList") or [None])[0])
+    frames = parse_device_history(data, points)
+    if data is not None and not frames:
+        logger.info("deye device/history %s %s: no usable frames", sn, day)
+    return frames
+
+
 async def station_alerts(name: str, start_s: int, end_s: int) -> list[dict]:
     sid = station_id(name)
     if sid is None:
@@ -445,6 +532,7 @@ async def grid_presence(sns: list[str]) -> dict[str, dict]:
             for i in range(0, len(full), 900):
                 logger.info("deye fields %s [%d]: %s", sn, i // 900, full[i:i + 900])
         out[sn] = {"grid": grid_from_values(values),
+                   "phases": phase_watts(values),
                    "state": row.get("deviceState"),
                    "ts": _epoch(row.get("collectionTime")),
                    "diag": {k: values[k][0] for k in ("GridVoltageL1L2", "GridRelayStatus",
