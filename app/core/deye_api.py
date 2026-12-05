@@ -385,8 +385,17 @@ async def device_frames(sn: str, day: str, points: list[str]) -> list[dict] | No
     """Deye's own per-device curve for one date (yyyy-MM-dd); None when the
     API did not answer (an empty list = answered, nothing that day)."""
     data = await call("/device/history", {"deviceSn": sn, "deviceType": "INVERTER",
-                                          "granularity": 1, "startAt": day,
+                                          "granularity": 1, "startAt": day, "endAt": day,
                                           "measurePoints": list(points)})
+    if data is None:   # same curve by timestamps (≤ 5 days per request)
+        from datetime import date as _date, datetime, timedelta
+        from zoneinfo import ZoneInfo
+        d = _date.fromisoformat(day)
+        start = datetime(d.year, d.month, d.day, tzinfo=ZoneInfo(settings.tz_name))
+        data = await call("/device/historyRaw", {
+            "deviceSn": sn, "deviceType": "INVERTER", "measurePoints": list(points),
+            "startTimestamp": int(start.timestamp()),
+            "endTimestamp": int((start + timedelta(days=1)).timestamp()) - 1})
     if data is None:
         if not _points_logged["done"]:
             _points_logged["done"] = True
