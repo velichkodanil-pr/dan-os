@@ -19,7 +19,10 @@ and NEXT._
 device_frames; card line, 21:00 block, monthly report + .xlsx via power.tick;
 `/phases [prev]` + ph: buttons. Tests `tests/test_r13_phases.py` (11). Full
 suite 504 passed (test_r61d deselected: its 2 date-dependent failures are
-pre-existing). Live check of /device/history shape pending (NEXT R13).
+pre-existing). Live 05.12 19:00 UTC: /device/history answers with endAt =
+the day (406 frames ≈ every 3 min, epoch times, item {key, value, unit});
+backfill 2 days/tick running; R10 curve fixed the same way (r13.2). Owner
+check of the numbers pending (NEXT R13).
 
 ## R10 — Grid money by zone + monthly report: CODE COMPLETE, PUSHED 2026-11-29
 
