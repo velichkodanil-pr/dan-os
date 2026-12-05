@@ -31,14 +31,32 @@ _OFF_WORDS = {"off", "close", "closed", "false", "0", "disable", "disabled"}
 
 # ---------- pure ----------
 
-def _hm(t: str) -> int | None:
+def _hm(t) -> int | None:
+    """Minutes of day from «07:00», «7:00», «07:00:00» or «0700» (Deye's
+    apps and firmwares use both styles)."""
+    s = str(t).strip()
     try:
-        hh, mm = (int(x) for x in str(t).strip()[:5].split(":"))
+        if ":" in s:
+            hh, mm = (int(x) for x in s.split(":")[:2])
+        elif s.isdigit() and len(s) in (3, 4):
+            hh, mm = int(s[:-2]), int(s[-2:])
+        else:
+            return None
     except ValueError:
         return None
     if not (0 <= hh < 24 and 0 <= mm < 60):
         return None
     return hh * 60 + mm
+
+
+def time_style(items: list[dict]) -> str:
+    """'colon' («07:00») or 'digits' («0700») — write back in the inverter's own style."""
+    return "digits" if items and ":" not in str(items[0].get("time", "")) else "colon"
+
+
+def fmt_time(minutes: int, style: str) -> str:
+    hh, mm = divmod(minutes % 1440, 60)
+    return f"{hh:02d}{mm:02d}" if style == "digits" else f"{hh:02d}:{mm:02d}"
 
 
 def normalize(raw: list[dict]) -> list[dict] | None:
@@ -48,9 +66,12 @@ def normalize(raw: list[dict]) -> list[dict] | None:
     for r in raw or []:
         t = r.get("time")
         if _hm(t) is None:
+            logger.warning("TOU not understood: slot times %s",
+                           [str(x.get("time"))[:12] for x in raw or []][:8])
             return None
         item = {k: r[k] for k in _ALLOWED if k in r and r[k] is not None}
-        item["time"] = str(t).strip()[:5]
+        s = str(t).strip()
+        item["time"] = s[:5] if ":" in s else s
         for b in ("enableGridCharge", "enableGeneration", "enableSell"):
             if b in item:
                 item[b] = item[b] in (True, 1, "1", "true", "True", "on")
@@ -59,6 +80,7 @@ def normalize(raw: list[dict]) -> list[dict] | None:
         item.setdefault("power", int(r.get("power") or 0))
         out.append(item)
     if not 2 <= len(out) <= 6:
+        logger.warning("TOU not understood: %d slots", len(out))
         return None
     return sorted(out, key=lambda i: _hm(i["time"]))
 

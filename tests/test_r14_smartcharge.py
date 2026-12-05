@@ -196,3 +196,18 @@ async def test_disable_restores_original(db, deye):
     await sc.apply(db, res["token"], t0)
     msg = await sc.disable(db, t0 + MIN)
     assert "⏸" in msg and deye.tous[-1] == precharge.normalize(BASE) and deye.amps[-1] == 117
+
+
+def test_tou_digit_style_is_understood_and_kept():
+    raw = [{"time": "0000", "power": 9000, "soc": 30, "enableGridCharge": False,
+            "enableGeneration": True, "voltage": 49},
+           {"time": "0600", "power": 8000, "soc": 30, "enableGridCharge": "false",
+            "enableGeneration": False},
+           {"time": "1800", "power": 7000, "soc": 50, "enableGridCharge": True,
+            "enableGeneration": True}]
+    base = precharge.normalize(raw)
+    assert base is not None and base[1]["time"] == "0600"
+    items = sc.build_tou(base, 60, 80)
+    assert [i["time"] for i in items] == ["0700", "1100", "1500", "1900", "2100", "2300"]
+    assert items[0]["power"] == 8000 and items[-1]["soc"] == 80
+    assert precharge.normalize([{"time": "7:00"}, {"time": "13:00:00"}])[0]["time"] == "7:00"
