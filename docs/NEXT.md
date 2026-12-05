@@ -1,5 +1,15 @@
 # NEXT — the one authorized round
 
+## Round 14 — Smart charging of Дом (CURRENT, pushed)
+
+1. `/smartcharge` → read the preview (current TOU table, max charge
+   current) → ✅. Within ~5 min logs: «smartcharge: grid charge → 115 A
+   (step 2…)», «order status shape …», «TOU confirmed». Deye app: Grid
+   Charge ≈ 6 kW in amperes, TOU slots 07/11/15/19/21 at 60 %, 23:00 slot.
+2. 22:30 push «🌙 Нічний заряд Дом … до N%», 22:50 «night target written».
+3. Next outage: Grid Charge drops to ~38 A; after the return 38 → ~77 → ~115 A
+   at +30 / +60 min (check the logs and the Deye app).
+
 ## Round 13 — Phases of Дом: neighbour bill + Google Sheet (CURRENT, pushed)
 
 0. `/phases_sheet` → «🔐 Дозволити Google Таблиці» (reconnect the personal

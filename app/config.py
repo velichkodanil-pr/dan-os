@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
-APP_VERSION = "r13"
+APP_VERSION = "r14"
 APP_RELEASE = ("R12 — Ajax на дачі: події охорони через SIA DC-09")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
@@ -108,6 +108,13 @@ class Settings(BaseSettings):
     # R13: three-phase station → names of its phases (load side), e.g. the
     # neighbour on L2. «station:Lx=name,…;station2:…». Empty = no phase view.
     power_phases: str = "дом:L2=Сусід,L3=Будинок"
+    # R14 smart charging (owner, 05.12.2026): floor while the grid is there,
+    # soft start after an outage («kW:minutes,…,steady kW»), the voltage
+    # below which a step up waits, and the station it applies to.
+    smartcharge_station: str = "дом"
+    smartcharge_floor_soc: int = 60
+    smartcharge_ramp: str = "2:30,4:30,6"
+    smartcharge_min_volt: float = 207.0
     precharge_max_hours: int = 6
     # R9: token & cost meter — one owner alert a day above this spend (USD).
     usage_alert_usd_day: float = 5.0

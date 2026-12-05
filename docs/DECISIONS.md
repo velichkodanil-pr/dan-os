@@ -2,6 +2,32 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-05 — R14 smart charging of Дом (floor 60 %, weather, soft start)
+
+Owner: «незнижувальний мінімум батареї — 60%; перші 30 хв — 2 кВт на
+зарядку, наступні 30 хв — 4 кВт, потім — 6 кВт» and «графіки заряджень в
+залежності від погоди». One standing approval: /smartcharge → preview (the
+inverter's current table is shown and kept) → ✅ (policy inverter.control,
+L3). Every automatic write is audited (actor dan-os) and must report order
+success; 3 failures → a loud push. /smartcharge off writes the original
+table back and 6 kW; /smartcharge skip keeps tonight at the floor.
+- Floor = TOU: day slots 07/11/15/19/21 with SOC 60 % and grid charge on —
+  with grid present the battery never goes below 60 % (below only in an
+  outage). Power / voltage / generation / sell copied from the inverter's
+  own slot at that time.
+- Night slot 23–07: target = 60 % + the share of the battery the day zone
+  would use = day-zone consumption (7 finished days) − tomorrow's sun
+  (Open-Meteo × own kWh per kWh/m², else kWp × 0.75), rounded up to 5 %,
+  ≤ 100 %. Planned 22:30 (silent push with the saving), written 22:50.
+  In winter it is ~always 100 %; the weather matters from about March.
+- Soft start = Deye GRID_CHARGE_AMPERE (/order/battery/parameter/update),
+  kW → A at the measured battery voltage (51.2 V if unknown). The cloud sees
+  a return 2–8 min late, so the current is lowered when the grid is LOST
+  (2 kW) and raised after the return: 30 min → 4 kW, 30 min → 6 kW. A step
+  up waits while any phase is under 207 V. Writes only on a step change.
+- A running /precharge owns the table; the night write waits for it.
+- Баня (SOC from voltage) is never controlled.
+
 ## 2026-12-05 — R13.6 phases sheet: simple tables + dashboard
 
 Owner: «упрости таблиці. Зроби наглядні дашборди та графіки». Same file,

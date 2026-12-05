@@ -13,6 +13,14 @@ and NEXT._
 
 
 
+## R14 — Smart charging of Дом: CODE COMPLETE, PUSHED 2026-12-05
+
+`app/core/smartcharge.py` (pure ramp / target / TOU builder + tick),
+deye_api.battery_param / battery_config / order_state, readings carry
+battery and per-phase grid voltage, `/smartcharge [off | skip | status]`,
+sc: buttons, tick after the phase sheet. Tests `tests/test_r14_smartcharge.py`
+(7). Nothing is written to the inverter until the owner's ✅.
+
 ## R13.6 — Phases sheet as a dashboard: CODE COMPLETE, PUSHED 2026-12-05
 
 Layout 2 (`phase_sheet.build_layout / dashboard / layout_requests /

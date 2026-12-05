@@ -482,6 +482,11 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
         await phase_sheet.sync(db, state, now_ms, lambda t: _send(t, True))
     except Exception:
         logger.exception("power: phase sheet sync failed")
+    try:   # R14: smart charging (floor, weather night target, soft start)
+        from app.core import smartcharge
+        await smartcharge.tick(db, state, now_ms, _send)
+    except Exception:
+        logger.exception("power: smartcharge pass failed")
     return state
 
 

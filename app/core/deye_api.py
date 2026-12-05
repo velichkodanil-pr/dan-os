@@ -313,6 +313,47 @@ async def frames(name: str, day: str) -> list[dict]:
 PHASE_POINTS = {"L1": "LoadPowerL1", "L2": "LoadPowerL2", "L3": "LoadPowerL3"}
 
 
+def _val(values: dict[str, tuple], key: str) -> float | None:
+    try:
+        return float(values[key][0]) if key in values else None
+    except (TypeError, ValueError):
+        return None
+
+
+async def battery_param(sn: str, kind: str, value: int) -> int | None:
+    """/order/battery/parameter/update — kind: GRID_CHARGE_AMPERE,
+    MAX_CHARGE_CURRENT, … Returns the async order id. Callers MUST hold the
+    owner's approval (policy inverter.control, L3)."""
+    data = await call("/order/battery/parameter/update",
+                      {"deviceSn": sn, "paramterType": kind, "value": int(value)})
+    if data is None:
+        return None
+    oid = data.get("orderId") or (data.get("data") or {}).get("orderId")
+    return int(oid) if oid is not None else None
+
+
+async def battery_config(sn: str) -> dict | None:
+    """/config/battery — maxChargeCurrent, maxDischargeCurrent, … (read)."""
+    data = await call("/config/battery", {"deviceSn": sn})
+    if data is None:
+        return None
+    return data.get("data") if isinstance(data.get("data"), dict) else data
+
+
+def order_state(resp: dict | None) -> str:
+    """'ok' | 'failed' | 'pending' from GET /order/{id}."""
+    if not resp:
+        return "pending"
+    st = resp.get("status")
+    if st is None and isinstance(resp.get("data"), dict):
+        st = resp["data"].get("status")
+    try:
+        st = int(st)
+    except (TypeError, ValueError):
+        return "pending"
+    return "ok" if st == 666 else "failed" if st in (400, 500) else "pending"
+
+
 def phase_watts(values: dict[str, tuple]) -> dict[str, float] | None:
     """Per-phase load (W) of a three-phase inverter from /device/latest
     fields; None for single-phase models (no LoadPowerL1..3)."""
@@ -566,6 +607,10 @@ async def grid_presence(sns: list[str]) -> dict[str, dict]:
                 logger.info("deye fields %s [%d]: %s", sn, i // 900, full[i:i + 900])
         out[sn] = {"grid": grid_from_values(values),
                    "phases": phase_watts(values),
+                   "vbat": _val(values, "BatteryVoltage"),
+                   "gv": [v for v in (_val(values, k) for k in
+                                      ("GridVoltageL1", "GridVoltageL2", "GridVoltageL3",
+                                       "GridVoltageL1L2")) if v is not None],
                    "state": row.get("deviceState"),
                    "ts": _epoch(row.get("collectionTime")),
                    "diag": {k: values[k][0] for k in ("GridVoltageL1L2", "GridRelayStatus",

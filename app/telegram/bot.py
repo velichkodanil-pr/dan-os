@@ -2104,6 +2104,57 @@ async def _ps_callback(cb: CallbackQuery, parts: list[str]) -> None:
     await cb.message.answer("Скасовано — таблицю не створював.")
 
 
+def _sc_kb(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Увімкнути", callback_data=f"sc:ok:{token}"),
+        InlineKeyboardButton(text="❌ Ні", callback_data="sc:no"),
+    ]])
+
+
+@router.message(Command("smartcharge"))
+async def cmd_smartcharge(message: Message) -> None:
+    """R14: smart charging of Дом — 60 % floor, weather-based night charge,
+    soft start after outages. /smartcharge [off | skip]"""
+    if not _is_owner(message):
+        return
+    from datetime import datetime, timezone
+    from app.core import smartcharge
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    low = (message.text or "").lower()
+    async with database.session() as db:
+        if " off" in low or "stop" in low:
+            await message.answer(await smartcharge.disable(db, now_ms))
+            return
+        if "skip" in low:
+            await message.answer(await smartcharge.skip_tonight(db, now_ms))
+            return
+        if "status" in low:
+            sc = await smartcharge.load(db)
+            await db.commit()
+            await send_html(bot_instance, message.chat.id, smartcharge.status_text(sc, now_ms))
+            return
+        res = await smartcharge.preview(db, now_ms)
+    await send_html(bot_instance, message.chat.id, res["text"],
+                    reply_markup=_sc_kb(res["token"]) if res.get("ok") else None)
+
+
+async def _sc_callback(cb: CallbackQuery, parts: list[str]) -> None:
+    from datetime import datetime, timezone
+    from app.core import smartcharge
+    await cb.answer()
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    if len(parts) > 2 and parts[1] == "ok":
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        async with database.session() as db:
+            text = await smartcharge.apply(db, parts[2], now_ms)
+        await cb.message.answer(text)
+        return
+    await cb.message.answer("Скасовано — в інверторі нічого не міняв.")
+
+
 def _pc_kb(token: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="✅ Зарядити", callback_data=f"pc:ok:{token}"),
@@ -2333,7 +2384,8 @@ _COMMAND_HELP = (
     "перенести дашборд у цей чат · /energy "
     "[month | prev] · /phases [prev] — фази: сусід / будинок, рахунок · "
     "/phases_sheet [stop] — фази в Google Таблиці · "
-    "/precharge [год] | stop\n"
+    "/precharge [год] | stop · /smartcharge [off | skip] — мінімум 60%, нічний заряд за "
+    "погодою, плавний старт\n"
     "<b>Знання:</b> /kb · /wiki · /wiki_build · /wiki_lint · /drive · "
     "/drive_all · /kb_security_scan · /kb_quarantine\n"
     "<b>Пошта й календар:</b> /reply · /accounts · /connect_google\n"
@@ -2452,6 +2504,9 @@ async def on_callback(cb: CallbackQuery) -> None:
         return
     if action == "ps":  # R13.4 phases Google Sheet — token, not a UUID
         await _ps_callback(cb, parts)
+        return
+    if action == "sc":  # R14 smart charging — token, not a UUID
+        await _sc_callback(cb, parts)
         return
     if action == "dom":  # domain-switch button — value is not a UUID
         try:
