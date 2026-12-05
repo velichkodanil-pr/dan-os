@@ -13,6 +13,12 @@ and NEXT._
 
 
 
+## R13.6 — Phases sheet as a dashboard: CODE COMPLETE, PUSHED 2026-12-05
+
+Layout 2 (`phase_sheet.build_layout / dashboard / layout_requests /
+migrate`), tests `tests/test_r134_phase_sheet.py` (8). The live sheet
+(created 05.12 19:25 UTC, 23 days synced) migrates on the next tick.
+
 ## R13.4 — Phases log in Google Sheets: CODE COMPLETE, PUSHED 2026-12-05
 
 `app/core/phase_sheet.py` (create / push / sync, mocked Sheets API in

@@ -2,6 +2,21 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-05 — R13.6 phases sheet: simple tables + dashboard
+
+Owner: «упрости таблиці. Зроби наглядні дашборди та графіки». Same file,
+rebuilt in place (layout 2, same link; «Оплачено» carried over by month):
+- «📊 Дашборд» first: cards for this month (neighbour kWh + UAH to pay,
+  house kWh + UAH, neighbour's share, hours without power), last month's
+  bill (to pay / paid / left, left in red), four charts — kWh per day for
+  the last 31 days (stacked), average load by hour this month, kWh per
+  month, share pie. Chart data: a small grey helper block (columns P–AA).
+- «Рахунок сусіда» 6 visible columns; «По днях» 7 (one QUERY, newest
+  first); «По місяцях» 7; everything the bot writes lives in the hidden
+  «_дані» (zones, UAH, batteries, peaks, 24 hourly kWh per named phase).
+- Appends use OVERWRITE (INSERT_ROWS dropped the column formats → dates
+  showed as serial numbers).
+
 ## 2026-12-05 — R13.4 phases log in Google Sheets (not Excel)
 
 Owner: «давай не в ексель, а веди в гугл таблицях». The .xlsx is gone.
