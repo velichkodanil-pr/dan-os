@@ -225,7 +225,7 @@ async def test_run_sends_last_month_once(monkeypatch):
     for _ in range(40):
         await phases.run(state, now, send, send_file)
     assert len(sent) == 1 and sent[0].startswith("🧾")
-    assert files == ["Фази_Дом_2026-11.xlsx"]
+    assert files == []                                   # no Excel: Google Sheets (owner)
     assert state["phase_months"]["2026-11"]["дом"]["L2"]["kwh"] > 0
 
 

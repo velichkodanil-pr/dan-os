@@ -831,9 +831,7 @@ async def run(state: dict, now_ms: int, send, send_file) -> None:
                 if text is None:
                     continue
                 state["phase_month_report"] = f"{y}-{m:02d}"
-                await send(text, True)
-                await send_file(xlsx_name(st, y, m), build_xlsx(state, st, y, m, now_ms),
-                                f"📎 Фази {st.capitalize()} · {_months()[0][m]} {y}")
+                await send(text.replace(" Деталі по днях — у файлі.", ""), True)
                 remember_month(state, st, y, m, now_ms)
                 logger.info("phases: monthly report sent for %s %d-%02d", st, y, m)
     except Exception:
