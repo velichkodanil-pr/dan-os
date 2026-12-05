@@ -324,8 +324,9 @@ API_BACKOFF_MS = 30 * 60_000
 async def backfill(state: dict, now_ms: int, limit: int = PER_TICK) -> int:
     """A couple of past days per tick. A try counts only when Deye answered;
     when its device history is down, wait 30 min before asking again."""
-    if state.get("phase_tries_v") != 2:      # r13.1: tries of the first deploy
-        state["phase_tries"], state["phase_tries_v"] = {}, 2   # were API errors
+    if state.get("phase_tries_v") != 3:      # r13.2: earlier tries / backoff were
+        state["phase_tries"], state["phase_tries_v"] = {}, 3   # a request-format error
+        state.pop("phase_api_down_ms", None)
         if state.get("phase_month_report") not in state.get("phase_months", {}):
             state.pop("phase_month_report", None)
     if now_ms - state.get("phase_api_down_ms", 0) < API_BACKOFF_MS:
