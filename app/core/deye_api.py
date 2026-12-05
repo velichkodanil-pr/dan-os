@@ -436,10 +436,14 @@ async def grid_presence(sns: list[str]) -> dict[str, dict]:
         for d in row.get("dataList") or []:
             if isinstance(d, dict) and d.get("key"):
                 values[str(d["key"])] = (d.get("value"), d.get("unit"))
-        if not _grid_keys_logged["done"]:
-            _grid_keys_logged["done"] = True
-            gk = sorted(k for k in values if "grid" in k.casefold() or "volt" in k.casefold())
-            logger.info("deye device/latest grid keys: %s", ", ".join(gk)[:600] or "none")
+        if sn and sn not in _grid_keys_logged.setdefault("sns", set()):
+            # Once per inverter per process: every field this model reports
+            # (key=value unit) — tells single- from three-phase models and
+            # which per-phase load keys exist. Telemetry only, no secrets.
+            _grid_keys_logged["sns"].add(sn)
+            full = ", ".join(f"{k}={v}{u or ''}" for k, (v, u) in sorted(values.items()))
+            for i in range(0, len(full), 900):
+                logger.info("deye fields %s [%d]: %s", sn, i // 900, full[i:i + 900])
         out[sn] = {"grid": grid_from_values(values),
                    "state": row.get("deviceState"),
                    "ts": _epoch(row.get("collectionTime")),
