@@ -230,3 +230,40 @@ async def test_with_temps_skips_voltage_soc_and_offline(monkeypatch):
     live = {"дом": deye_api.StationLive(name="Дом"), "баня": deye_api.StationLive(name="Баня")}
     await energy.with_temps(live)
     assert live["дом"].bat_temp == 12.5 and live["баня"].bat_temp is None   # Баня: no BMS link
+
+
+# ---------- R14.5 battery temperature pushes ----------
+
+def test_temp_alert_confirm_hysteresis_once():
+    st, t0, M = {}, 1_000_000, 60_000
+    assert energy.temp_due(st, "дом", 11.5, t0) is None          # normal: silent
+    assert energy.temp_due(st, "дом", 4.5, t0 + 2 * M) is None   # first cold reading
+    assert energy.temp_due(st, "дом", 4.0, t0 + 4 * M) is None   # < 5 min
+    assert energy.temp_due(st, "дом", 4.0, t0 + 8 * M) == "cold"
+    assert energy.temp_due(st, "дом", 3.0, t0 + 20 * M) is None  # announced once
+    assert energy.temp_due(st, "дом", 6.0, t0 + 30 * M) is None  # inside the 2 °C margin
+    assert energy.temp_due(st, "дом", 7.5, t0 + 32 * M) is None
+    assert energy.temp_due(st, "дом", 8.0, t0 + 38 * M) == "ok"
+    assert energy.temp_due(st, "дом", 4.9, t0 + 40 * M) is None  # a blip…
+    assert energy.temp_due(st, "дом", 9.0, t0 + 46 * M) is None  # …is forgotten
+    assert energy.temp_due(st, "дом", None, t0 + 50 * M) is None
+    assert energy.temp_due(st, "дом", 46.0, t0 + 52 * M) is None
+    assert energy.temp_due(st, "дом", 47.0, t0 + 58 * M) == "hot"
+
+
+async def test_check_temps_pushes_loud_then_silent():
+    sent = []
+
+    async def send(text, silent=True):
+        sent.append((text, silent))
+    st = {}
+    lv = deye_api.StationLive(name="Дом", bat_temp=3.0)
+    await energy.check_temps(st, {"дом": lv}, 0, send)
+    await energy.check_temps(st, {"дом": lv}, 6 * 60_000, send)
+    assert len(sent) == 1 and sent[0][0].startswith("❄️ <b>Батареї Дом охололи: 3.0°C") and not sent[0][1]
+    lv.bat_temp = 9.0
+    await energy.check_temps(st, {"дом": lv}, 10 * 60_000, send)
+    await energy.check_temps(st, {"дом": lv}, 16 * 60_000, send)
+    assert sent[-1] == ("✅ Температура батарей Дом знову в нормі: 9.0°C", True)
+    await energy.check_temps(st, {"баня": deye_api.StationLive(name="Баня")}, 20 * 60_000, send)
+    assert len(sent) == 2                                          # no reading → nothing

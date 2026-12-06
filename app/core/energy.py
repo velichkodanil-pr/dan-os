@@ -108,15 +108,79 @@ def runtime_hours(cap_kwh: float, soc: float | None, load_w: float | None,
     return usable / drain_kw
 
 
-TEMP_COLD, TEMP_HOT = 5.0, 45.0     # LiFePO4: no charging near 0 °C; hot above ~45 °C
+TEMP_MARGIN = 2.0          # back to «normal» only 2 °C inside the band
+TEMP_CONFIRM_MS = 5 * 60_000   # a level must hold ~5 min (two readings)
 
 
 def temp_text(t: float | None) -> str:
     """« · 🌡 12.5°C», «❄️ 3.0°C» when too cold to charge, «🔥» when hot."""
     if t is None:
         return ""
-    icon = "❄️" if t < TEMP_COLD else "🔥" if t > TEMP_HOT else "🌡"
+    icon = ("❄️" if t < settings.battery_temp_cold else
+            "🔥" if t > settings.battery_temp_hot else "🌡")
     return f" · {icon} {t:.1f}°C"
+
+
+def temp_level(t: float, current: str) -> str:
+    """'cold' | 'hot' | 'ok' with hysteresis around the current level."""
+    cold, hot = settings.battery_temp_cold, settings.battery_temp_hot
+    if t < cold:
+        return "cold"
+    if t > hot:
+        return "hot"
+    if current == "cold" and t < cold + TEMP_MARGIN:
+        return "cold"
+    if current == "hot" and t > hot - TEMP_MARGIN:
+        return "hot"
+    return "ok"
+
+
+def temp_due(state: dict, name: str, t: float | None, now_ms: int) -> str | None:
+    """The level to announce now, or None. A change must hold for ~5 min;
+    each change is announced once (the first «ok» after start is silent)."""
+    rec = state.setdefault("temp", {}).setdefault(name, {"level": "ok"})
+    if t is None:
+        rec.pop("pending", None)
+        return None
+    new = temp_level(t, rec["level"])
+    if new == rec["level"]:
+        rec.pop("pending", None)
+        return None
+    pend = rec.get("pending")
+    if not pend or pend["level"] != new:
+        rec["pending"] = {"level": new, "since": now_ms}
+        return None
+    if now_ms - pend["since"] < TEMP_CONFIRM_MS:
+        return None
+    rec["level"] = new
+    rec.pop("pending", None)
+    return new
+
+
+def temp_message(name: str, level: str, t: float) -> tuple[str, bool]:
+    """(text, silent)."""
+    st = html.escape(name.capitalize())
+    if level == "cold":
+        return (f"❄️ <b>Батареї {st} охололи: {t:.1f}°C</b>\nLiFePO4 не можна заряджати біля 0 °C — "
+                "BMS сама блокує заряд, тож батарея може перестати набирати заряд (і від мережі "
+                "теж). Варто утеплити або підігріти приміщення з батареями.", False)
+    if level == "hot":
+        return (f"🔥 <b>Батареї {st} нагрілися: {t:.1f}°C</b>\nВище ~45 °C вони швидко старіють. "
+                "Перевір вентиляцію, чи нічого не гріє поруч, і чи не задовго йде заряд великим струмом.",
+                False)
+    return f"✅ Температура батарей {st} знову в нормі: {t:.1f}°C", True
+
+
+async def check_temps(state: dict, live: dict, now_ms: int, send) -> None:
+    """Push when a battery gets too cold or too hot, and when it is back."""
+    for name, lv in (live or {}).items():
+        t = getattr(lv, "bat_temp", None)
+        level = temp_due(state, name.casefold(), t, now_ms)
+        if level is None:
+            continue
+        text, silent = temp_message(name, level, t)
+        logger.info("energy: battery temperature %s %s %.1f", name, level, t)
+        await send(text, silent)
 
 
 async def with_temps(live: dict) -> dict:

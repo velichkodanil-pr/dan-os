@@ -111,6 +111,10 @@ class Settings(BaseSettings):
     # R14 smart charging (owner, 05.12.2026): floor while the grid is there,
     # soft start after an outage («kW:minutes,…,steady kW»), the voltage
     # below which a step up waits, and the station it applies to.
+    # R14.5: battery temperature alarms (°C) — LiFePO4 should not charge near
+    # 0 °C; above ~45 °C it ages fast. Back to normal with a 2 °C margin.
+    battery_temp_cold: float = 5.0
+    battery_temp_hot: float = 45.0
     smartcharge_station: str = "дом"
     smartcharge_floor_soc: int = 60
     smartcharge_ramp: str = "2:30,4:30,6"

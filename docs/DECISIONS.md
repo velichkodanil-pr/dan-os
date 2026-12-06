@@ -20,6 +20,10 @@ presence — no extra call) goes into the station's card line and /power:
 «🔋 Дом 63% · 🌡 12.5°C». ❄️ below 5 °C (LiFePO4 should not charge near
 0 °C), 🔥 above 45 °C. Stations whose SOC comes from voltage (Баня — no BMS
 link, its sensor reads a flat 25.00 °C) are not shown.
+- R14.5 («так, зроби пуш»): a loud push when the battery goes under
+  BATTERY_TEMP_COLD (5 °C) or over BATTERY_TEMP_HOT (45 °C), a silent one
+  when it is back 2 °C inside the band. A new level must hold ~5 min (two
+  readings); each change is announced once.
 
 ## 2026-12-05 — R14 smart charging of Дом (floor 60 %, weather, soft start)
 

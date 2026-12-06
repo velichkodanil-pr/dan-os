@@ -466,6 +466,11 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
             await energy.run(state, now_ms, live, grid_status, _send, sn_by_name)
         except Exception:
             logger.exception("power: energy pass failed")
+        try:   # R14.5: battery too cold / too hot
+            from app.core import energy
+            await energy.check_temps(state, live, now_ms, _send)
+        except Exception:
+            logger.exception("power: battery temperature check failed")
         try:
             from app.core import phase_sheet, phases
             await phases.run(state, now_ms, _send, await phase_sheet.link(db))
