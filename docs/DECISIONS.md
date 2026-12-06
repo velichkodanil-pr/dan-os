@@ -12,6 +12,15 @@ Owner asked to fix what the bot audit of 06.12 found (no new round).
 - Logging: INFO to stdout, WARNING+ to stderr (Railway shows every stderr
   line as an error).
 
+## 2026-12-06 — R14.4 battery temperature on the card
+
+Owner: «можеш вивести температуру батарей Дому в телеграм?». The inverter
+field «Temperature- Battery» (/device/latest, already fetched for grid
+presence — no extra call) goes into the station's card line and /power:
+«🔋 Дом 63% · 🌡 12.5°C». ❄️ below 5 °C (LiFePO4 should not charge near
+0 °C), 🔥 above 45 °C. Stations whose SOC comes from voltage (Баня — no BMS
+link, its sensor reads a flat 25.00 °C) are not shown.
+
 ## 2026-12-05 — R14 smart charging of Дом (floor 60 %, weather, soft start)
 
 Owner: «незнижувальний мінімум батареї — 60%; перші 30 хв — 2 кВт на

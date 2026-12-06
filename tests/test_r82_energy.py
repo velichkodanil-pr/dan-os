@@ -203,3 +203,30 @@ def test_home_power_is_personal_only():
 async def test_home_power_refused_outside_personal(db):
     out = json.loads(await chat_tools.run_tool(db, 111, "travelon", "home_power", {}))
     assert out["error"] == "wrong_domain"
+
+
+# ---------- R14.4 battery temperature ----------
+
+def test_battery_line_shows_temperature():
+    lv = deye_api.StationLive(name="дом", soc=63, pv_w=0, load_w=600, bat_temp=12.5)
+    assert "63% · 🌡 12.5°C" in energy.battery_line("дом", lv, False)
+    lv.bat_temp = 2.0
+    assert "❄️ 2.0°C" in energy.battery_line("дом", lv, False)
+    lv.bat_temp = 47.0
+    assert "🔥 47.0°C" in energy.battery_line("дом", lv, False)
+    lv.bat_temp = None
+    assert "°C" not in energy.battery_line("дом", lv, False)
+
+
+async def test_with_temps_skips_voltage_soc_and_offline(monkeypatch):
+    async def inverters():
+        return {"дом": ["SN3"], "баня": ["SN1"]}
+
+    async def presence(sns):
+        return {"SN3": {"tbat": 12.5, "state": 1}, "SN1": {"tbat": 25.0, "state": 1}}
+    monkeypatch.setattr(deye_api, "station_inverters", inverters)
+    monkeypatch.setattr(deye_api, "grid_presence", presence)
+    monkeypatch.setattr(deye_api, "enabled", lambda: True)
+    live = {"дом": deye_api.StationLive(name="Дом"), "баня": deye_api.StationLive(name="Баня")}
+    await energy.with_temps(live)
+    assert live["дом"].bat_temp == 12.5 and live["баня"].bat_temp is None   # Баня: no BMS link

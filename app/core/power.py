@@ -392,6 +392,11 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
 
     from app.core import deye_api
     live = await deye_api.live() if deye_api.enabled() else {}
+    try:   # R14.4: battery temperature on the card (cached readings)
+        from app.core import energy
+        await energy.with_temps(live)
+    except Exception:
+        logger.exception("power: battery temperature failed")
     # R8.2.1: the inverter's own grid voltage is the primary signal — Deye's
     # mails can be late or missing (23.11: no «restored» mail for Дом). An
     # API reading that differs from the mail state becomes a synthetic event,
@@ -549,6 +554,11 @@ async def status_text(db, now_ms: int | None = None) -> str:
     state = await load(db)
     from app.core import deye_api
     live = await deye_api.live() if deye_api.enabled() else {}
+    try:
+        from app.core import energy
+        await energy.with_temps(live)
+    except Exception:
+        logger.exception("power: battery temperature failed")
     from app.core import ajax_sia
     phase_line = None
     try:

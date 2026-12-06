@@ -59,6 +59,7 @@ class StationLive:
     capacity_kwp: float | None = None  # installed PV, station/list
     lat: float | None = None
     lng: float | None = None
+    bat_temp: float | None = None     # °C from the inverter's battery sensor (R14.4)
 
 
 def enabled() -> bool:
@@ -608,6 +609,7 @@ async def grid_presence(sns: list[str]) -> dict[str, dict]:
         out[sn] = {"grid": grid_from_values(values),
                    "phases": phase_watts(values),
                    "vbat": _val(values, "BatteryVoltage"),
+                   "tbat": _val(values, "Temperature- Battery"),
                    "gv": [v for v in (_val(values, k) for k in
                                       ("GridVoltageL1", "GridVoltageL2", "GridVoltageL3",
                                        "GridVoltageL1L2")) if v is not None],

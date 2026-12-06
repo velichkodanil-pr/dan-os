@@ -108,10 +108,44 @@ def runtime_hours(cap_kwh: float, soc: float | None, load_w: float | None,
     return usable / drain_kw
 
 
+TEMP_COLD, TEMP_HOT = 5.0, 45.0     # LiFePO4: no charging near 0 °C; hot above ~45 °C
+
+
+def temp_text(t: float | None) -> str:
+    """« · 🌡 12.5°C», «❄️ 3.0°C» when too cold to charge, «🔥» when hot."""
+    if t is None:
+        return ""
+    icon = "❄️" if t < TEMP_COLD else "🔥" if t > TEMP_HOT else "🌡"
+    return f" · {icon} {t:.1f}°C"
+
+
+async def with_temps(live: dict) -> dict:
+    """Battery temperature from each inverter's own sensor onto StationLive
+    (readings are cached — no extra Deye call). Stations whose SOC comes
+    from voltage have no BMS link and no real sensor: skipped."""
+    from app.core import deye_api
+    if not live or not deye_api.enabled():
+        return live
+    by = await deye_api.station_inverters()
+    sns = sorted({sn for v in by.values() for sn in v})
+    readings = await deye_api.grid_presence(sns) if sns else {}
+    for name, lv in live.items():
+        if voltage_soc(name):
+            continue
+        for sn in by.get(name.casefold(), []):
+            r = readings.get(sn) or {}
+            t = r.get("tbat")
+            if t is not None and r.get("state") != 3 and -40 <= t <= 90:
+                lv.bat_temp = t
+                break
+    return live
+
+
 def battery_line(name: str, lv, grid_off: bool) -> str:
-    """One card line per station: SOC, runtime, sun and load."""
+    """One card line per station: SOC, battery temperature, runtime, sun, load."""
     approx = voltage_soc(name)
     soc = "—" if lv.soc is None else f"{'≈' if approx else ''}{lv.soc:.0f}%"
+    soc += temp_text(getattr(lv, "bat_temp", None))
     cap = battery_kwh().get(name.casefold())
     tail = ""
     if cap and lv.soc is not None and lv.load_w is not None:
