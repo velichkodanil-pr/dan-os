@@ -2,6 +2,16 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-06 — R14 hotfix: TOU floor back-off; logs split stdout/stderr
+
+Owner asked to fix what the bot audit of 06.12 found (no new round).
+- During an outage Deye refused /order/sys/tou/update (code 2101015) and the
+  floor write was re-sent on every power tick (every 2 min). Same rule as the
+  grid-charge amps: after 3 refusals — one push, then once an hour
+  (`tries.floor`, `floor_last_ms` in the smartcharge state; no migration).
+- Logging: INFO to stdout, WARNING+ to stderr (Railway shows every stderr
+  line as an error).
+
 ## 2026-12-05 — R14 smart charging of Дом (floor 60 %, weather, soft start)
 
 Owner: «незнижувальний мінімум батареї — 60%; перші 30 хв — 2 кВт на

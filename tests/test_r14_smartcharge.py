@@ -211,3 +211,27 @@ def test_tou_digit_style_is_understood_and_kept():
     assert [i["time"] for i in items] == ["0700", "1100", "1500", "1900", "2100", "2300"]
     assert items[0]["power"] == 8000 and items[-1]["soc"] == 80
     assert precharge.normalize([{"time": "7:00"}, {"time": "13:00:00"}])[0]["time"] == "7:00"
+
+
+async def test_floor_refused_backs_off_to_hourly(db, deye):
+    """06.12.2026: Deye refused tou/update (2101015) and the floor was re-sent every 2 min."""
+    sent = []
+
+    async def send(text, silent=True):
+        sent.append(text)
+    calls = []
+
+    async def refuse(sn, items):
+        calls.append(1)
+        return None
+    deye_api.tou_update = refuse
+    t0 = ms(2026, 12, 6, 12)
+    power = {"stations": {"2602222277": {"name": "Дом", "status": "off", "since_ms": t0 - 60 * MIN}}}
+    res = await sc.preview(db, t0)
+    await sc.apply(db, res["token"], t0)
+    for m in range(1, 40, 2):                                     # ~40 min of ticks
+        await sc.tick(db, power, t0 + m * MIN, send)
+    assert len(calls) == sc.MAX_TRIES
+    assert sum("не приймає розклад" in s for s in sent) == 1
+    await sc.tick(db, power, t0 + 5 * MIN + 61 * MIN, send)       # an hour after the last try
+    assert len(calls) == sc.MAX_TRIES + 1

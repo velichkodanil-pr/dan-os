@@ -1,5 +1,6 @@
 """DAN.OS core entrypoint: FastAPI app + aiogram webhook adapter + scheduler."""
 import logging
+import sys
 from contextlib import asynccontextmanager
 
 from aiogram import Bot, Dispatcher
@@ -19,7 +20,17 @@ from app.telegram.bot import router as telegram_router
 from app.telegram.safe_send import send_html
 from app.webapp.routes import router as webapp_router
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+def _log_handlers() -> list[logging.Handler]:
+    """INFO -> stdout, WARNING+ -> stderr: Railway marks every stderr line as an
+    error, so with the whole log on stderr the real errors were invisible."""
+    out, err = logging.StreamHandler(sys.stdout), logging.StreamHandler(sys.stderr)
+    out.addFilter(lambda r: r.levelno < logging.WARNING)
+    err.setLevel(logging.WARNING)
+    return [out, err]
+
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                    handlers=_log_handlers())
 # httpx logs every request URL at INFO — those URLs carry the TravelON report
 # token and the Telegram bot token, so they must never reach the deploy log.
 logging.getLogger("httpx").setLevel(logging.WARNING)

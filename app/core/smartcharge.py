@@ -470,14 +470,28 @@ async def _night(db, sc: dict, power_state: dict, now_ms: int, send, precharge_b
     # right after enabling: the floor + a night target computed now, so the
     # first night is covered even when enabled after 22:30
     if not sc.get("floor_set") and not precharge_busy:
+        # 06.12.2026: Deye refused /order/sys/tou/update (code 2101015) during an
+        # outage and this branch re-sent it on every tick (every 2 min). Same rule
+        # as the grid-charge amps: after MAX_TRIES refusals — once an hour, one push.
+        tries = sc.get("tries", {}).get("floor", 0)
+        if tries >= MAX_TRIES and now_ms - sc.get("floor_last_ms", 0) < 3_600_000:
+            return
         cap = energy.battery_kwh().get(settings.smartcharge_station.casefold(), 0.0)
         sun_kwh, _ = await sun_tomorrow(power_state, now_ms)
         first = night_target(cap, floor, day_consumption(power_state, now_ms), sun_kwh)
         oid = await deye_api.tou_update(sc["sn"], build_tou(sc.get("base") or [], floor, first))
+        sc["floor_last_ms"] = now_ms
         if oid is not None:
             sc["floor_set"] = True
+            sc.setdefault("tries", {}).pop("floor", None)
             sc["tou_order"] = {"id": oid, "date": None, "target": first, "at": now_ms}
             await _audit(db, "tou", sc["sn"], night_target=first, floor=floor, order=oid)
+        else:
+            k = sc.setdefault("tries", {})["floor"] = tries + 1
+            logger.warning("smartcharge: TOU floor refused (%d)", k)
+            if k == MAX_TRIES:
+                await send("⚠️ <b>Інвертор не приймає розклад заряду</b> (мінімум) 3 рази поспіль. "
+                           "Бот пробуватиме далі раз на годину — перевір застосунок Deye.", False)
         return
     # plan 30 min before the night zone
     if night_min - 30 <= m < night_min and n.get("date") != today:
