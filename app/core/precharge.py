@@ -49,14 +49,12 @@ def _hm(t) -> int | None:
     return hh * 60 + mm
 
 
-def time_style(items: list[dict]) -> str:
-    """'colon' («07:00») or 'digits' («0700») — write back in the inverter's own style."""
-    return "digits" if items and ":" not in str(items[0].get("time", "")) else "colon"
-
-
-def fmt_time(minutes: int, style: str) -> str:
+def fmt_time(minutes: int) -> str:
+    """Always «HH:MM»: /order/sys/tou/update takes only that format and answers
+    2101015 «time format error» to «0700», even though /config/tou of the Дом
+    inverter reads its slots back as «0700» (10.12.2026, R14.7)."""
     hh, mm = divmod(minutes % 1440, 60)
-    return f"{hh:02d}{mm:02d}" if style == "digits" else f"{hh:02d}:{mm:02d}"
+    return f"{hh:02d}:{mm:02d}"
 
 
 def normalize(raw: list[dict]) -> list[dict] | None:
@@ -70,8 +68,7 @@ def normalize(raw: list[dict]) -> list[dict] | None:
                            [str(x.get("time"))[:12] for x in raw or []][:8])
             return None
         item = {k: r[k] for k in _ALLOWED if k in r and r[k] is not None}
-        s = str(t).strip()
-        item["time"] = s[:5] if ":" in s else s
+        item["time"] = fmt_time(_hm(t))
         for b in ("enableGridCharge", "enableGeneration", "enableSell"):
             if b in item:
                 item[b] = item[b] in (True, 1, "1", "true", "True", "on")

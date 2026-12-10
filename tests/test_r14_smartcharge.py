@@ -198,7 +198,9 @@ async def test_disable_restores_original(db, deye):
     assert "⏸" in msg and deye.tous[-1] == precharge.normalize(BASE) and deye.amps[-1] == 117
 
 
-def test_tou_digit_style_is_understood_and_kept():
+def test_tou_digit_style_is_read_but_written_with_colon():
+    """Дом reads its slots back as «0700», but tou/update takes only «07:00»
+    (2101015 «time format error» on every write from 05.12 to 10.12.2026)."""
     raw = [{"time": "0000", "power": 9000, "soc": 30, "enableGridCharge": False,
             "enableGeneration": True, "voltage": 49},
            {"time": "0600", "power": 8000, "soc": 30, "enableGridCharge": "false",
@@ -206,11 +208,46 @@ def test_tou_digit_style_is_understood_and_kept():
            {"time": "1800", "power": 7000, "soc": 50, "enableGridCharge": True,
             "enableGeneration": True}]
     base = precharge.normalize(raw)
-    assert base is not None and base[1]["time"] == "0600"
+    assert base is not None and [i["time"] for i in base] == ["00:00", "06:00", "18:00"]
     items = sc.build_tou(base, 60, 80)
-    assert [i["time"] for i in items] == ["0700", "1100", "1500", "1900", "2100", "2300"]
+    assert [i["time"] for i in items] == ["07:00", "11:00", "15:00", "19:00", "21:00", "23:00"]
     assert items[0]["power"] == 8000 and items[-1]["soc"] == 80
-    assert precharge.normalize([{"time": "7:00"}, {"time": "13:00:00"}])[0]["time"] == "7:00"
+    assert [i["time"] for i in precharge.normalize([{"time": "7:00"}, {"time": "13:00:00"}])] \
+        == ["07:00", "13:00"]
+
+
+async def test_tou_update_sends_colon_times_and_logs_deyes_reason(monkeypatch, caplog):
+    sent, answer = [], {"success": True, "code": "1000000", "orderId": 77}
+
+    async def post(client, path, payload, params=None, auth=True):
+        sent.append((path, payload))
+        return answer
+
+    async def token(client):
+        return None
+    monkeypatch.setattr(deye_api, "enabled", lambda: True)
+    monkeypatch.setattr(deye_api, "_ensure_token", token)
+    monkeypatch.setattr(deye_api, "_post", post)
+    monkeypatch.setitem(deye_api._stations, "дом", "1")
+    # a table saved on 05.12 still holds «0700»-style times
+    stored = [{"time": "0700", "soc": 60, "power": 8000, "enableGridCharge": True,
+               "enableGeneration": True},
+              {"time": "2300", "soc": 100, "power": 8000, "enableGridCharge": True,
+               "enableGeneration": True}]
+    assert await deye_api.tou_update("SN3", stored) == 77
+    path, payload = sent[-1]
+    assert path == "/order/sys/tou/update" and payload["deviceSn"] == "SN3"
+    assert [i["time"] for i in payload["timeUseSettingItems"]] == ["07:00", "23:00"]
+    assert stored[0]["time"] == "0700"                                 # caller's list untouched
+    # Deye's reason reaches the log, not only the bare code
+    answer = {"success": False, "code": "1106000", "msg": "some\nreason", "connectionStatus": 1}
+    with caplog.at_level("WARNING", logger="app.core.deye_api"):
+        assert await deye_api.battery_param("SN3", "GRID_CHARGE_AMPERE", 115) is None
+    assert "code 1106000 msg 'some reason' connectionStatus 1" in caplog.text
+    # a time it cannot read is never sent
+    n = len(sent)
+    assert await deye_api.tou_update("SN3", [{"time": "7h"}, {"time": "23:00"}]) is None
+    assert len(sent) == n
 
 
 async def test_floor_refused_backs_off_to_hourly(db, deye):

@@ -246,7 +246,12 @@ async def call(path: str, payload: dict) -> dict | None:
         return None
     _log_shape(path, data)
     if not _ok(data):
-        logger.warning("deye %s refused: code %s", path, data.get("code"))
+        # Deye's own reason (short error text, no request fields) — the bare code
+        # hid «time format error» behind 2101015 for five days (R14.7)
+        msg = " ".join(str(data.get("msg") or data.get("message") or "").split())[:160]
+        conn = data.get("connectionStatus")
+        logger.warning("deye %s refused: code %s msg %r%s", path, data.get("code"), msg,
+                       f" connectionStatus {conn}" if conn is not None else "")
         if str(data.get("code")) not in ("1000000",):
             _token = ""
         return None
@@ -489,9 +494,21 @@ async def tou_read(sn: str) -> dict | None:
 
 async def tou_update(sn: str, items: list[dict]) -> int | None:
     """Writes the inverter's time-of-use table. Returns the async order id.
-    Callers MUST have the owner's explicit confirmation (policy L3)."""
+    Callers MUST have the owner's explicit confirmation (policy L3).
+    Slot times always go out as «HH:MM» — the only format Deye accepts here
+    (2101015 «time format error» otherwise); tables saved before R14.7 hold
+    «0700»."""
+    from app.core.precharge import _hm, fmt_time
+    out = []
+    for it in items:
+        m = _hm(it.get("time"))
+        if m is None:
+            logger.warning("deye tou/update not sent: slot time %r not understood",
+                           str(it.get("time"))[:12])
+            return None
+        out.append({**it, "time": fmt_time(m)})
     data = await call("/order/sys/tou/update", {"deviceSn": sn,
-                                               "timeUseSettingItems": items})
+                                               "timeUseSettingItems": out})
     if data is None:
         return None
     oid = data.get("orderId")

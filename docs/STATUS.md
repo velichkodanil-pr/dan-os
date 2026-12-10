@@ -13,6 +13,17 @@ and NEXT._
 
 
 
+## R14.7 — TOU times «HH:MM», Deye refusal reasons logged: CODE COMPLETE 2026-12-10
+
+Verified in Railway logs 10.12: from the owner's ✅ (05.12 20:40 UTC) no
+inverter write ever went through — tou/update 2101015 «time format error»
+(slots sent as «0700»), battery/parameter/update 1106000 (reason unknown).
+`precharge.normalize` / `fmt_time` and `smartcharge.build_tou` now always
+give «HH:MM»; `deye_api.tou_update` converts stored «0700» at the boundary;
+`deye_api.call` logs Deye's `msg` + `connectionStatus` on refusals. Tests:
+`test_tou_digit_style_is_read_but_written_with_colon`,
+`test_tou_update_sends_colon_times_and_logs_deyes_reason`. NOT verified live.
+
 ## R14 — Smart charging of Дом: CODE COMPLETE, PUSHED 2026-12-05
 
 `app/core/smartcharge.py` (pure ramp / target / TOU builder + tick),

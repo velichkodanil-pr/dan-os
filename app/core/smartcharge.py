@@ -122,10 +122,9 @@ def build_tou(base: list[dict], floor: int, target: int) -> list[dict]:
     """Six slots — day ones at the floor, the night one at `target`, grid
     charge on everywhere; the rest of each slot copied from the inverter's
     own table (the slot that covers that time)."""
-    from app.core.precharge import fmt_time, time_style
-    style = time_style(base)
-    night = fmt_time(settings.power_night_from * 60, style)
-    times = [fmt_time(_hm(t), style) for t in DAY_SLOTS] + [night]
+    from app.core.precharge import fmt_time
+    night = fmt_time(settings.power_night_from * 60)
+    times = [fmt_time(_hm(t)) for t in DAY_SLOTS] + [night]
     starts = sorted(base, key=lambda i: _hm(i["time"])) if base else []
 
     def covering(t: str) -> dict:

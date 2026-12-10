@@ -2,6 +2,24 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-10 — R14.7 TOU slot times always «HH:MM»; Deye's refusal reason logged
+
+Owner: «Так, розберись» (weekly check of 10.12 found smart charging never
+worked). Railway logs 05.12 20:40 → 10.12: every write refused, nothing ever
+confirmed — /order/sys/tou/update 2101015 (101 tries since 06.12, hourly) and
+/order/battery/parameter/update 1106000 (hourly). Not an outage, as the
+06.12 hotfix assumed.
+- 2101015 is the Solarman/Deye OpenAPI code «time format error». The Дом
+  inverter reads its slots back from /config/tou as «0700»; R14.2 wrote them
+  back in that style, but tou/update takes only «02:00» (swagger: «TimeFormat:
+  02:00 … 5-minute intervals»). Now `normalize` / `build_tou` always produce
+  «HH:MM», and `deye_api.tou_update` converts any stored «0700» at the
+  boundary (the table saved on 05.12 for /smartcharge off holds «0700»).
+  Pre-charge (R8.2) writes through the same function and gets the fix too.
+- 1106000 is not in any public code list. `deye_api.call` now logs Deye's
+  own `msg` (one line, ≤ 160 chars) and `connectionStatus` with every refused
+  code, so the next hourly try shows the reason; fix it then (R14.8).
+
 ## 2026-12-06 — R14 hotfix: TOU floor back-off; logs split stdout/stderr
 
 Owner asked to fix what the bot audit of 06.12 found (no new round).
