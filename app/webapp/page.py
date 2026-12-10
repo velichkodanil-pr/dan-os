@@ -172,7 +172,7 @@ function renderPow() {
     const off = s.online === false ? '<div class="sub due-over">⚪ інвертор не на зв\'язку</div>' : '';
     h += `<h2>${esc(s.name)} · ${s.grid === 'on' ? '🟢 мережа є' : '🔴 мережі нема'} з ${esc(s.since)}</h2>
       <div class="grid">
-        <div class="stat"><div class="num">${soc}</div><div class="lbl">батарея${s.runtime ? ' · ~' + esc(s.runtime) : ''}</div></div>
+        <div class="stat"><div class="num">${soc}</div><div class="lbl">батарея${s.runtime ? ' · ~' + esc(s.runtime) : ''}${s.temp === undefined || s.temp === null ? '' : ' · ' + (s.temp < 5 ? '❄️' : s.temp > 45 ? '🔥' : '🌡') + ' ' + Number(s.temp).toFixed(1) + '°C'}</div></div>
         <div class="stat"><div class="num">${kwf(s.pv)}</div><div class="lbl">☀️ сонце</div></div>
         <div class="stat"><div class="num">${kwf(s.load)}</div><div class="lbl">🏠 споживання</div></div>
         <div class="stat"><div class="num">${kwf(s.grid_w)}</div><div class="lbl">🔌 мережа</div></div>

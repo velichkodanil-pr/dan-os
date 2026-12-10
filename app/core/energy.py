@@ -108,6 +108,7 @@ def runtime_hours(cap_kwh: float, soc: float | None, load_w: float | None,
     return usable / drain_kw
 
 
+_TEMP_SEEN: dict[str, int] = {}
 TEMP_MARGIN = 2.0          # back to «normal» only 2 °C inside the band
 TEMP_CONFIRM_MS = 5 * 60_000   # a level must hold ~5 min (two readings)
 
@@ -201,6 +202,9 @@ async def with_temps(live: dict) -> dict:
             t = r.get("tbat")
             if t is not None and r.get("state") != 3 and -40 <= t <= 90:
                 lv.bat_temp = t
+                if _TEMP_SEEN.get(name) != round(t):
+                    _TEMP_SEEN[name] = round(t)
+                    logger.info("energy: battery temperature %s %.1f°C", name, t)
                 break
     return live
 

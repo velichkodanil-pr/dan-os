@@ -119,11 +119,11 @@ TOOL_DEFS = [
          "kind": {"type": "string"}}, "required": ["order_no", "kind"]}},
     {"name": "home_power",
      "description": "Світло й енергія вдома (станції Deye «Дом», «Баня»): чи є "
-                    "мережа і з якого часу, заряд батарей, на скільки вистачить, "
-                    "сонце й споживання зараз, скільки годин без світла сьогодні "
-                    "і за 7 днів. Використовуй на «чи є світло», «скільки "
-                    "батареї», «на скільки вистачить», «скільки сьогодні не "
-                    "було світла».",
+                    "мережа і з якого часу, заряд батарей, температура батарей "
+                    "Дому, на скільки вистачить, сонце й споживання зараз, скільки "
+                    "годин без світла сьогодні і за 7 днів. Використовуй на «чи є "
+                    "світло», «скільки батареї», «яка температура батареї», «на "
+                    "скільки вистачить», «скільки сьогодні не було світла».",
      "input_schema": {"type": "object", "properties": {}, "required": []}},
 ]
 
@@ -410,6 +410,10 @@ async def _t_home_power(db, user_id, domain, args):
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     state = await power.load(db)
     live = await deye_api.live() if deye_api.enabled() else {}
+    try:   # R14.6: battery temperature (cached readings)
+        await energy.with_temps(live)
+    except Exception:
+        pass
     stations = []
     for st in state.get("stations", {}).values():
         key = st["name"].casefold()
@@ -424,7 +428,8 @@ async def _t_home_power(db, user_id, domain, args):
                         "runtime_hours": round(hrs, 1) if hrs else None,
                         "pv_kw": None if lv.pv_w is None else round(lv.pv_w / 1000, 2),
                         "load_kw": None if lv.load_w is None else round(lv.load_w / 1000, 2),
-                        "inverter_online": lv.online})
+                        "inverter_online": lv.online,
+                        "battery_temp_c": lv.bat_temp})
         stations.append(row)
     day_start = power._day_start_ms(now_ms)
     t_min, t_cnt = power.off_minutes(state, day_start, now_ms)

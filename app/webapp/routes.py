@@ -143,6 +143,10 @@ async def power_tab(x_telegram_init_data: str = Header(default="")) -> dict:
         state = await power.load(db)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     live = await deye_api.live() if deye_api.enabled() else {}
+    try:   # R14.6: battery temperature (cached readings)
+        await energy.with_temps(live)
+    except Exception:
+        pass
     stations = []
     for st in sorted(state.get("stations", {}).values(), key=lambda x: x["name"]):
         key = st["name"].casefold()
@@ -155,7 +159,8 @@ async def power_tab(x_telegram_init_data: str = Header(default="")) -> dict:
             row.update({"soc": lv.soc, "approx": energy.voltage_soc(key),
                         "runtime": energy.hm(hrs) if hrs else None,
                         "pv": lv.pv_w, "load": lv.load_w, "grid_w": lv.grid_w,
-                        "battery_w": lv.battery_w, "online": lv.online})
+                        "battery_w": lv.battery_w, "online": lv.online,
+                        "temp": lv.bat_temp})
         stations.append(row)
     if time.monotonic() - _POWER_CACHE["at"] > 600 or _POWER_CACHE["data"] is None:
         day = energy.local(now_ms).date().isoformat()
