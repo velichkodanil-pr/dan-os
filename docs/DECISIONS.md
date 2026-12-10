@@ -2,6 +2,18 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-10 — R14.8 Deye 1106000 «order sent successfully» is an accepted order
+
+R14.7 live (deploy `036c597`, 17:30 UTC): with «HH:MM» times Deye took the
+TOU table — 17:48 tou/update answered code 1106000 msg «order sent
+successfully», connectionStatus 1, with an orderId; battery/parameter/update
+gave the same at 17:32. So 1106000 was never a refusal: every grid-charge
+amps order since 05.12 went to the inverter, and the bot dropped the
+orderId, never checked GET /order/{id} and re-sent once an hour.
+- `deye_api.call` treats 1106000 + orderId as accepted (logs «order N
+  sent»); smartcharge / pre-charge then confirm through GET /order/{id} (666).
+  1106000 without an orderId stays a refusal.
+
 ## 2026-12-10 — R14.7 TOU slot times always «HH:MM»; Deye's refusal reason logged
 
 Owner: «Так, розберись» (weekly check of 10.12 found smart charging never
@@ -16,9 +28,9 @@ confirmed — /order/sys/tou/update 2101015 (101 tries since 06.12, hourly) and
   «HH:MM», and `deye_api.tou_update` converts any stored «0700» at the
   boundary (the table saved on 05.12 for /smartcharge off holds «0700»).
   Pre-charge (R8.2) writes through the same function and gets the fix too.
-- 1106000 is not in any public code list. `deye_api.call` now logs Deye's
-  own `msg` (one line, ≤ 160 chars) and `connectionStatus` with every refused
-  code, so the next hourly try shows the reason; fix it then (R14.8).
+- `deye_api.call` now logs Deye's own `msg` (one line, ≤ 160 chars) and
+  `connectionStatus` with every refused code. That log showed 1106000 is
+  «order sent successfully» — see R14.8.
 
 ## 2026-12-06 — R14 hotfix: TOU floor back-off; logs split stdout/stderr
 

@@ -13,16 +13,25 @@ and NEXT._
 
 
 
-## R14.7 — TOU times «HH:MM», Deye refusal reasons logged: CODE COMPLETE 2026-12-10
+## R14.8 — 1106000 «order sent» read as accepted: CODE COMPLETE 2026-12-10
 
-Verified in Railway logs 10.12: from the owner's ✅ (05.12 20:40 UTC) no
-inverter write ever went through — tou/update 2101015 «time format error»
-(slots sent as «0700»), battery/parameter/update 1106000 (reason unknown).
+`deye_api.call` returns the answer for code 1106000 with an orderId, so the
+order is confirmed through GET /order/{id}. Test:
+`test_tou_update_sends_colon_times_and_logs_deyes_reason`. NOT verified live.
+
+## R14.7 — TOU times «HH:MM», Deye refusal reasons logged: DEPLOYED, VERIFIED LIVE 2026-12-10
+
+Railway logs 10.12: from the owner's ✅ (05.12 20:40 UTC) tou/update was
+refused with 2101015 «time format error» (slots sent as «0700»);
+battery/parameter/update answered 1106000, which R14.7's log showed is
+«order sent successfully» (R14.8). Deploy `036c597` (Railway `79a502db`
+SUCCESS 17:30 UTC): 17:48 tou/update → 1106000 «order sent successfully»
+with an orderId — the table was accepted.
 `precharge.normalize` / `fmt_time` and `smartcharge.build_tou` now always
 give «HH:MM»; `deye_api.tou_update` converts stored «0700» at the boundary;
 `deye_api.call` logs Deye's `msg` + `connectionStatus` on refusals. Tests:
 `test_tou_digit_style_is_read_but_written_with_colon`,
-`test_tou_update_sends_colon_times_and_logs_deyes_reason`. NOT verified live.
+`test_tou_update_sends_colon_times_and_logs_deyes_reason`.
 
 ## R14 — Smart charging of Дом: CODE COMPLETE, PUSHED 2026-12-05
 

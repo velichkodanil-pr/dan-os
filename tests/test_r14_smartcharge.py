@@ -239,11 +239,22 @@ async def test_tou_update_sends_colon_times_and_logs_deyes_reason(monkeypatch, c
     assert path == "/order/sys/tou/update" and payload["deviceSn"] == "SN3"
     assert [i["time"] for i in payload["timeUseSettingItems"]] == ["07:00", "23:00"]
     assert stored[0]["time"] == "0700"                                 # caller's list untouched
-    # Deye's reason reaches the log, not only the bare code
-    answer = {"success": False, "code": "1106000", "msg": "some\nreason", "connectionStatus": 1}
+    # 1106000 «order sent successfully» + orderId: the live answer of 10.12.2026 to
+    # both orders — sent to the inverter, not refused (R14.8)
+    answer = {"success": False, "code": "1106000", "msg": "order sent successfully",
+              "connectionStatus": 1, "orderId": 4321, "collectionTime": 1765389000}
+    with caplog.at_level("INFO", logger="app.core.deye_api"):
+        assert await deye_api.battery_param("SN3", "GRID_CHARGE_AMPERE", 115) == 4321
+        assert await deye_api.tou_update("SN3", stored) == 4321
+    assert "order 4321 sent" in caplog.text and "refused" not in caplog.text
+    # without an orderId it is still a refusal
+    answer = {"success": False, "code": "1106000", "msg": "order sent successfully"}
+    assert await deye_api.tou_update("SN3", stored) is None
+    # a real refusal: Deye's reason reaches the log, not only the bare code
+    answer = {"success": False, "code": "2101015", "msg": "time format\nerror", "connectionStatus": 1}
     with caplog.at_level("WARNING", logger="app.core.deye_api"):
         assert await deye_api.battery_param("SN3", "GRID_CHARGE_AMPERE", 115) is None
-    assert "code 1106000 msg 'some reason' connectionStatus 1" in caplog.text
+    assert "code 2101015 msg 'time format error' connectionStatus 1" in caplog.text
     # a time it cannot read is never sent
     n = len(sent)
     assert await deye_api.tou_update("SN3", [{"time": "7h"}, {"time": "23:00"}]) is None

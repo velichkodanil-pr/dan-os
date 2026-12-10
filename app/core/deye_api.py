@@ -142,6 +142,16 @@ def _ok(data: dict) -> bool:
         "1000000", "0", "200")
 
 
+# Control orders (/order/...) answer 1106000 «order sent successfully» with an
+# orderId: the command went to the inverter and its result comes from
+# GET /order/{id}. Not a refusal — read as one from 05.12 to 10.12.2026 (R14.8).
+ORDER_SENT = "1106000"
+
+
+def _order_sent(data: dict) -> bool:
+    return str(data.get("code")) == ORDER_SENT and data.get("orderId") is not None
+
+
 async def _post(client: httpx.AsyncClient, path: str, payload: dict,
                 params: dict | None = None, auth: bool = True) -> dict:
     headers = {"Content-Type": "application/json"}
@@ -245,11 +255,15 @@ async def call(path: str, payload: dict) -> dict | None:
         _token = "" if "token" in str(e) else _token
         return None
     _log_shape(path, data)
+    conn = data.get("connectionStatus")
+    if _order_sent(data):
+        logger.info("deye %s order %s sent (connectionStatus %s)", path,
+                    data.get("orderId"), conn)
+        return data
     if not _ok(data):
         # Deye's own reason (short error text, no request fields) — the bare code
         # hid «time format error» behind 2101015 for five days (R14.7)
         msg = " ".join(str(data.get("msg") or data.get("message") or "").split())[:160]
-        conn = data.get("connectionStatus")
         logger.warning("deye %s refused: code %s msg %r%s", path, data.get("code"), msg,
                        f" connectionStatus {conn}" if conn is not None else "")
         if str(data.get("code")) not in ("1000000",):

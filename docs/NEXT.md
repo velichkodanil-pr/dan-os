@@ -2,12 +2,12 @@
 
 ## Round 14 — Smart charging of Дом (CURRENT, pushed)
 
-0. R14.7 (10.12): smart charging stays enabled from 05.12; the next hourly
-   try after the deploy must log «smartcharge: TOU confirmed (night target
-   N%)» instead of «TOU floor refused». Deye app: TOU 07/11/15/19/21 at 60 %,
-   23:00 at N %. The grid-charge amps line now reads «deye
-   /order/battery/parameter/update refused: code 1106000 msg '…'» — that
-   text decides R14.8.
+0. R14.7 + R14.8 (10.12): smart charging stays enabled from 05.12. Within an
+   hour of the R14.8 deploy the logs must show «deye /order/... order N sent»,
+   «smartcharge: order status shape …», «smartcharge: grid charge N A (step
+   2) confirmed» and «smartcharge: TOU confirmed (night target N%)»; no
+   more «TOU floor refused». Deye app: TOU 07/11/15/19/21 at 60 %, 23:00 at
+   N %, Grid Charge ≈ 6 kW in amperes.
 1. `/smartcharge` → read the preview (current TOU table, max charge
    current) → ✅. Within ~5 min logs: «smartcharge: grid charge → 115 A
    (step 2…)», «order status shape …», «TOU confirmed». Deye app: Grid
