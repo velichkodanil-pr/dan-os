@@ -27,17 +27,21 @@ def _row(no, provider, pax, day, country="Туреччина", status="Confirmed
         tourists=pax, gross_cost=1200.0, currency="EUR")
 
 
-async def _seed(db):
+async def _seed(db, today=TODAY):
+    """Check-ins relative to `today`. Tests that call `travelon.stats` with an
+    explicit window use the fixed TODAY; tests that go through the agent tool
+    must pass the real date, because the tool's default window starts at
+    `date.today()` — rows around a fixed date drift out of it as time passes."""
     db.add_all([
-        _row("64772", "Kalanit Tour Turkey", 4, TODAY + timedelta(days=5)),
-        _row("64773", "Kalanit Tour Turkey", 2, TODAY + timedelta(days=40)),
-        _row("64774", "Kalanit Tour Turkey", 3, TODAY + timedelta(days=41)),
-        _row("64775", "Gepard Travel Turkey", 5, TODAY + timedelta(days=6)),
-        _row("64776", "Summer Tour Turkey", 2, TODAY + timedelta(days=7)),
-        _row("64777", "Kalanit Tour Turkey", 9, TODAY - timedelta(days=40)),   # past
-        _row("64778", "Kalanit Tour Turkey", 7, TODAY + timedelta(days=8),
+        _row("64772", "Kalanit Tour Turkey", 4, today + timedelta(days=5)),
+        _row("64773", "Kalanit Tour Turkey", 2, today + timedelta(days=40)),
+        _row("64774", "Kalanit Tour Turkey", 3, today + timedelta(days=41)),
+        _row("64775", "Gepard Travel Turkey", 5, today + timedelta(days=6)),
+        _row("64776", "Summer Tour Turkey", 2, today + timedelta(days=7)),
+        _row("64777", "Kalanit Tour Turkey", 9, today - timedelta(days=40)),   # past
+        _row("64778", "Kalanit Tour Turkey", 7, today + timedelta(days=8),
              status="Cancelled"),                                             # cancelled
-        _row("64779", "Melino Travel", 2, TODAY + timedelta(days=9), country="Єгипет"),
+        _row("64779", "Melino Travel", 2, today + timedelta(days=9), country="Єгипет"),
     ])
     await db.commit()
 
@@ -196,7 +200,7 @@ async def test_14_stats_tool_fails_closed_outside_travelon(db, monkeypatch):
 async def test_15_stats_tool_answers_the_kalanit_question(db, monkeypatch):
     """The default window is 7 months out, so mark it covered and check the
     arithmetic — on-demand filling is covered by test 16."""
-    await _seed(db)
+    await _seed(db, today=date.today())        # the tool's window starts today
 
     async def _covered(*a, **k):
         return []
@@ -340,7 +344,7 @@ async def test_25_group_truncation_is_reported(db):
 @pytest.mark.asyncio
 async def test_26a_no_token_still_answers_from_cache_but_says_so(db):
     """Losing the connector must degrade the answer, not refuse it."""
-    await _seed(db)
+    await _seed(db, today=date.today())        # the tool's window starts today
     data = json.loads(await chat_tools.run_tool(
         db, OWNER, "travelon", "travelon_stats", {"provider": "kalanit"}))
     assert data["total_tourists"] == 9          # cache still answers
