@@ -13,6 +13,13 @@ and NEXT._
 
 
 
+## R15 — Public power snapshot for the Android widget: CODE COMPLETE, PUSHED 2026-12-19
+
+`app/core/power_widget.py` (pure `build` / `curve_points` + cached
+`snapshot`), route `GET /widget/power` in `app/webapp/routes.py`, setting
+`WIDGET_POWER_PUBLIC` (default true). Tests `tests/test_r15_power_widget.py`
+(6). Full suite: 562 passed. See DECISIONS 2026-12-19.
+
 ## R14.8 — 1106000 «order sent» read as accepted: CODE COMPLETE 2026-12-10
 
 `deye_api.call` returns the answer for code 1106000 with an orderId, so the

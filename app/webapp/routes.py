@@ -11,7 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Header, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
@@ -177,6 +177,22 @@ async def power_tab(x_telegram_init_data: str = Header(default="")) -> dict:
             "stations": stations, "curves": _POWER_CACHE["data"] or {},
             "off_today": power.dur(off_min) if off_min else "0", "outages": off_cnt,
             "tariff": settings.power_tariff_uah}
+
+
+@router.get("/widget/power")
+async def widget_power() -> JSONResponse:
+    """R15: public read-only power snapshot for the Android Home screen widget
+    (no initData: a widget cannot sign it). What it may contain is pinned in
+    app.core.power_widget; WIDGET_POWER_PUBLIC=false turns it off (404)."""
+    from app.core import power_widget
+    if not power_widget.enabled():
+        raise HTTPException(status_code=404, detail="not found")
+    try:
+        data = await power_widget.snapshot()
+    except Exception as e:
+        logger.warning("power widget unavailable: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail="unavailable")
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 class ActRequest(BaseModel):

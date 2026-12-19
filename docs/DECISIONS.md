@@ -2,6 +2,24 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-19 — R15 public power snapshot for the Android Home screen widget
+
+Owner ask (19.12): the Yablunivka inverter's main figures on an Android Home
+screen widget (Claude app widget). A widget can neither sign Telegram initData
+nor hold a key, so the owner approved a PUBLIC read-only endpoint, knowing
+that anyone with the address sees whether the dacha has power and how much it
+uses.
+- `GET /widget/power` (adapter in `app/webapp/routes.py`, logic in
+  `app/core/power_widget.py`): overall + per-station grid on/off and since,
+  battery %, charge / discharge W, sun and load W, grid W, battery °C, runtime
+  to cut-off, inverter online, today's kWh (sun, load, bought, sold) + UAH
+  spent / saved, outage minutes today / 7 days, a 30-min curve of today.
+- Never in it: device SN, station id, coordinates, the Ajax security state,
+  mail, history beyond 7 days. Pinned by `tests/test_r15_power_widget.py`.
+- Snapshot cached 120 s, today's Deye totals + curve 10 min, built under one
+  lock — public traffic cannot multiply Deye calls. No writes, no model.
+- `WIDGET_POWER_PUBLIC=false` turns it off (404). Default true (owner's yes).
+
 ## 2026-12-10 — R14.8 Deye 1106000 «order sent successfully» is an accepted order
 
 R14.7 live (deploy `036c597`, 17:30 UTC): with «HH:MM» times Deye took the

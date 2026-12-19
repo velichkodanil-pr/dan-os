@@ -5,8 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
-APP_VERSION = "r14"
-APP_RELEASE = ("R12 — Ajax на дачі: події охорони через SIA DC-09")
+APP_VERSION = "r15"
+APP_RELEASE = ("R15 — віджет світла для Android: GET /widget/power")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # R11: chat for the power dashboard (card, pushes, reports). Empty = the
     # owner's private chat; /power_here in a chat overrides this.
     power_chat_id: str = ""
+    # R15: GET /widget/power for the Android Home screen widget — public by
+    # the owner's decision (DECISIONS 2026-12-19); false answers 404.
+    widget_power_public: bool = True
     # R12: Ajax hub → SIA DC-09 receiver (TCP, behind a Railway TCP proxy).
     sia_port: int = 7700                 # 0 disables the receiver
     sia_zones: str = ""                  # «3:Вхідні двері,5:Рух кухня»

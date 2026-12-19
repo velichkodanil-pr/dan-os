@@ -1,5 +1,13 @@
 # NEXT — the one authorized round
 
+## Round 15 — Power widget endpoint (CURRENT, pushed 2026-12-19)
+
+1. `curl https://<railway domain>/widget/power` → JSON with `"v": 1`, both
+   stations, no SN / ids / coordinates.
+2. The Android widget «Світло Яблунівка» (Claude app artifact) shows the same
+   figures as `/power`; it refreshes about every 15 min.
+3. To close it: Railway variable `WIDGET_POWER_PUBLIC=false` → 404.
+
 ## Round 14 — Smart charging of Дом (CURRENT, pushed)
 
 0. R14.7 + R14.8 (10.12): smart charging stays enabled from 05.12. Within an
