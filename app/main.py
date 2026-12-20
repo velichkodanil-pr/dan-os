@@ -63,15 +63,40 @@ async def _send_reminder(user_id: int, html: str, task_id: str = "") -> None:
 
 
 async def _alert_owner(html: str) -> None:
-    """Provider outages (no credits, rejected key) → one message to the owner."""
+    """Provider outages (no credits, rejected key) → one message to the owner,
+    and (R16) offered to the attention bus, which pages the important ones."""
     if bot is None or not settings.owner_telegram_id:
         return
     await send_html(bot, int(settings.owner_telegram_id), html)
+    from app.core import attention
+    head, rest = attention.first_line(html)
+    kind = ("dan_os.provider_ok" if head.startswith("✅")
+            else "dan_os.spend" if head.startswith("💸") else "dan_os.provider")
+    await attention.emit(kind, head, rest[:200], dedupe=head[:60], home=True)
+
+
+async def _attention_deliver(chat_id: int, html: str, loud: bool,
+                             event_id: int | None) -> int | None:
+    """R16 sink of the attention bus: pages carry ✅ / 🔕 / ⏸ buttons."""
+    if bot is None:
+        raise RuntimeError("bot is not configured")
+    kb = None
+    if event_id:
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Бачу", callback_data=f"at:ack:{event_id}"),
+            InlineKeyboardButton(text="🔕 Тихіше", callback_data=f"at:down:{event_id}"),
+            InlineKeyboardButton(text="⏸ 24 год", callback_data=f"at:snz:{event_id}"),
+        ]])
+    msg = await send_html(bot, chat_id, html, reply_markup=kb,
+                          disable_notification=not loud)
+    return getattr(msg, "message_id", None)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     provider_health.set_alert_sink(_alert_owner)
+    from app.core import attention
+    attention.set_sink(_attention_deliver)
     if settings.database_url:
         database.init_engine()
         scheduler.start(_send_reminder, botmod.send_brief, botmod.send_checkin,
@@ -79,7 +104,8 @@ async def lifespan(_: FastAPI):
                         botmod.send_debt_alert, botmod.run_travelon_sync,
                         botmod.send_english_nudge, botmod.run_power,
                         run_bookings_digest=botmod.send_bookings_digest,
-                        run_bookings_alerts=botmod.send_bookings_alerts)
+                        run_bookings_alerts=botmod.send_bookings_alerts,
+                        run_health=botmod.run_health)
         try:  # R12: Ajax hub receiver (SIA DC-09) — pushes go to the power chat
             from app.core import ajax_sia
             await ajax_sia.start(botmod.notify_power)

@@ -1,6 +1,29 @@
 # NEXT — the one authorized round
 
-## Round 15 — Power widget endpoint (CURRENT, pushed 2026-12-19)
+## Round 16 — Garmin + attention bus (CURRENT)
+
+Owner steps, in this order:
+
+1. Railway → dan-os → Variables: `GARMIN_EMAIL`, `GARMIN_PASSWORD`
+   (or `GARMIN_TOKENS` from `scripts/garmin_tokens.py` if Garmin refuses the
+   server login), `RAILWAY_API_TOKEN` (account token, Workspace = No
+   workspace — the one in 1Password `railway-account`).
+2. Telegram: create a group «⌚ DAN.OS», add the bot, send `/pager_here`.
+   Phone: mute the private bot chat and the ⚡ group; keep the pager group
+   with sound; Android → long-press the group → Priority conversation (P0
+   passes Do Not Disturb). Garmin Connect → fenix 7 → Notifications →
+   Telegram on. The fenix's own Sleep mode / DND still silences the watch.
+3. `/alerts test` → the watch vibrates once with «🧪 Перевірка пейджера».
+4. `/garmin` → «Ночей у базі» grows; if Garmin asked for a code →
+   `/garmin_code 123456`. Logs: `garmin:` lines, never values.
+5. Next morning: the brief has «🏠 Особисте · ⌚ Готовність …» (or the card
+   comes right after the brief once the watch syncs). `/health today`.
+6. After ~14 days: `/health` shows «Закономірності»; Mini App → ⌚.
+7. Railway logs: `fleet: watching N services` within 5 min of deploy.
+8. Tune: 🔕 / ⏸ on any page, `/alerts`, `/alerts set power.grid 1` if
+   outages should reach the watch, `/alerts quiet 23:00-07:30`.
+
+## Round 15 — Power widget endpoint (pushed 2026-12-19)
 
 1. `curl https://<railway domain>/widget/power` → JSON with `"v": 1`, both
    stations, no SN / ids / coordinates.
@@ -226,6 +249,6 @@ he picks it.
 
 ## Out of scope
 
-WhatsApp/Instagram, Health, crypto, payments, email send; Zoom API integration
+WhatsApp/Instagram, crypto, payments, email send; Zoom API integration
 (dropped by Danylo); Android (postponed); editing/deleting existing calendar
 events.

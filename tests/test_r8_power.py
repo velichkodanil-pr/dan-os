@@ -131,7 +131,7 @@ class FakeSender:
     def __init__(self):
         self.sent, self.edits, self.pins, self.gone = [], [], [], set()
 
-    async def send(self, text, silent=True):
+    async def send(self, text, silent=True, kind=None):
         self.sent.append((text, silent))
         return len(self.sent)
 

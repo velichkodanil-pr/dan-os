@@ -52,6 +52,13 @@ async def send_brief(user_id: int) -> None:
     from SEPARATE per-domain sections with explicit headers (§14); empty
     domains are skipped."""
     sections = [briefs.brief_date_header()]
+    try:   # R16: last night from the Garmin, if it has synced already
+        from app.core import health
+        card = await health.card_for_brief(user_id)
+        if card:
+            sections.append("\n🏠 <b>Особисте</b> · " + card)
+    except Exception:
+        logger.exception("brief: health card failed")
     for dom in Domain:
         async with database.session() as db:
             today_data = await orch.today(db, user_id=user_id, domain=dom)
@@ -122,6 +129,14 @@ async def send_weekly(user_id: int) -> None:
             section = await weekly_coverage_report(db, user_id, dom)
         if section:
             sections.append(section)
+    try:   # R16: the week of health against the week of work
+        from app.core import health
+        async with database.session() as db:
+            block = await health.weekly_section(db, user_id)
+        if block:
+            sections.append(block)
+    except Exception:
+        logger.exception("weekly: health section failed")
     if len(sections) == 1:
         sections.append("\nЦього тижня активності по доменах не було.")
     await send_html(bot_instance, user_id, "\n".join(sections))
@@ -204,6 +219,11 @@ async def send_bookings_alerts(user_id: int) -> None:
         text = await bookings.poll_alerts(db)
     if text:
         await send_html(bot_instance, user_id, text)
+        from app.core import attention
+        _, rest = attention.first_line(text)   # watch title = the first order
+        item, _, more = rest.partition("\n")
+        await attention.emit("travelon.bookings", "🔔 " + item.lstrip("• ").strip(),
+                             more, home=True)
 
 
 async def send_english_nudge(user_id: int) -> None:
@@ -237,9 +257,13 @@ class _PowerSender:
         self.chat_id = chat_id
         self.owner_id = int(settings.owner_telegram_id)
 
-    async def send(self, text: str, silent: bool = True) -> int:
+    async def send(self, text: str, silent: bool = True,
+                   kind: str | None = None) -> int:
         msg = await send_html(bot_instance, self.chat_id, text,
                               disable_notification=silent)
+        # R16: offered to the attention bus — the pager decides about the wrist.
+        if kind or not silent:
+            await _offer(kind or "power.alert", text)
         return msg.message_id
 
     async def edit(self, message_id: int, text: str) -> bool:
@@ -318,6 +342,18 @@ async def run_power(force: bool = False) -> None:
         await power.tick(db, _PowerSender(chat), force=force)
 
 
+async def run_health() -> None:
+    """R16 scheduler hook: Garmin sync + the morning card (core throttles)."""
+    if bot_instance is None or not settings.owner_telegram_id:
+        return
+    from app.core import health
+    owner = int(settings.owner_telegram_id)
+
+    async def _card(text: str) -> None:
+        await send_html(bot_instance, owner, text, disable_notification=True)
+    await health.tick(owner, _card)
+
+
 async def notify_power(text: str, loud: bool = False) -> None:
     """R12: push to the power dashboard chat (Ajax events and the like)."""
     if bot_instance is None or not settings.owner_telegram_id:
@@ -325,6 +361,17 @@ async def notify_power(text: str, loud: bool = False) -> None:
     async with database.session() as db:
         chat = await _power_chat(db)
     await send_html(bot_instance, chat, text, disable_notification=not loud)
+    kind = ("ajax.alarm" if text.lstrip().startswith("🚨")
+            else "ajax.event" if loud else "ajax.info")
+    await _offer(kind, text)
+
+
+async def _offer(kind: str, html: str) -> None:
+    """R16: a producer's own (home) message → the attention bus. Plain title =
+    its first line; the bus pages only what its level says."""
+    from app.core import attention
+    head, rest = attention.first_line(html)
+    await attention.emit(kind, head, rest[:300], dedupe=head[:80], home=True)
 
 
 @router.message(Command("ajax_setup"))
@@ -384,6 +431,192 @@ async def cmd_ajax_setup(message: Message) -> None:
         except Exception:
             pass
     asyncio.create_task(_forget())
+
+
+@router.message(Command("pager_here"))
+async def cmd_pager_here(message: Message) -> None:
+    """R16: this chat becomes the pager — the ONE DAN.OS chat left unmuted on
+    the phone, so only what the attention bus pages reaches the Garmin."""
+    if not _is_owner(message):
+        return
+    from app.core import attention
+    from app.models import AppState
+    async with database.session() as db:
+        row = await db.get(AppState, attention.PAGER_KEY)
+        if row is None:
+            db.add(AppState(key=attention.PAGER_KEY, value=str(message.chat.id)))
+        else:
+            row.value = str(message.chat.id)
+        await db.commit()
+    await message.answer(
+        "⌚ Цей чат тепер пейджер: сюди приходять лише 🚨 критичні й ⚠️ важливі "
+        "сповіщення.\n\nЩоб на годиннику було тільки це:\n"
+        "1. У Telegram вимкни звук (Mute) для особистого чату з ботом і групи ⚡ Дім.\n"
+        "2. Цей чат лиши зі звуком; на Android: утримуй чат → «Пріоритетна розмова», "
+        "щоб 🚨 проходили крізь «Не турбувати».\n"
+        "3. Garmin Connect → пристрій → Сповіщення → Telegram увімкнено.\n"
+        "Перевірка: /alerts test")
+
+
+@router.message(Command("alerts"))
+async def cmd_alerts(message: Message) -> None:
+    """R16: the attention bus — counts, levels, quiet hours; set / reset / test."""
+    if not _is_owner(message):
+        return
+    from app.core import attention
+    args = (message.text or "").split()[1:]
+    sub = args[0].lower() if args else ""
+    if sub == "test":
+        st = await attention.emit("test", "🧪 Перевірка пейджера DAN.OS",
+                                  "Якщо годинник завібрував — екосистема працює.",
+                                  level=attention.P1)
+        await message.answer({"sent": "Надіслав у пейджер — годинник має завібрувати.",
+                              "held": "Зараз тиха година — тест прийде, коли вона скінчиться.",
+                              }.get(st, f"Статус: {st}"))
+        return
+    if sub == "reset":
+        await attention.reset()
+        await message.answer("Рівні й паузи скинуто до стандартних.")
+        return
+    if sub == "quiet" and len(args) > 1:
+        ok = await attention.set_quiet(args[1])
+        await message.answer("🌙 Тиху годину оновлено." if ok else
+                             "Формат: /alerts quiet 23:00-07:30 (або off)")
+        return
+    if sub == "set" and len(args) > 2 and args[2] in ("0", "1", "2", "3"):
+        if args[1] not in attention.KINDS:
+            await message.answer("Невідомий тип. Список — /alerts")
+            return
+        await attention.set_level(args[1], int(args[2]))
+        await message.answer(f"✏️ {args[1]} → рівень {args[2]} "
+                             f"({attention.LEVEL_NAME[int(args[2])]}).")
+        return
+    await send_html(bot_instance, message.chat.id, await attention.status_text())
+
+
+async def _at_callback(cb: CallbackQuery, parts: list[str]) -> None:
+    from app.core import attention
+    try:
+        op, ev_id = parts[1], int(parts[2])
+    except (IndexError, ValueError):
+        await cb.answer("Невідома дія")
+        return
+    if op == "ack":
+        kind = await attention.ack(ev_id)
+        await cb.answer("✅ Прийнято" if kind else "Подію не знайдено")
+    elif op == "down":
+        res = await attention.quieter(ev_id)
+        if res:
+            kind, lvl = res
+            await cb.answer(f"🔕 {kind}: тепер {attention.LEVEL_NAME[lvl]}", show_alert=True)
+        else:
+            await cb.answer("Подію не знайдено")
+    elif op == "snz":
+        res = await attention.snooze(ev_id)
+        await cb.answer(f"⏸ {res[0]}: тиша на 24 год" if res else "Подію не знайдено",
+                        show_alert=bool(res))
+    else:
+        await cb.answer("Невідома дія")
+        return
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+
+@router.message(Command("garmin"))
+async def cmd_garmin(message: Message) -> None:
+    """R16: Garmin connection status; «/garmin sync» pulls now."""
+    if not _is_owner(message):
+        return
+    from datetime import datetime as _dt
+    from app.core import garmin, health
+    from app.models import HealthDaily
+    from sqlalchemy import func, select
+    args = (message.text or "").split()[1:]
+    if not garmin.configured():
+        await message.answer(
+            "⌚ Garmin не підключено. У Railway (сервіс dan-os) задай змінні "
+            "GARMIN_EMAIL і GARMIN_PASSWORD — або GARMIN_TOKENS з "
+            "scripts/garmin_tokens.py, якщо Garmin не пускає вхід із сервера.")
+        return
+    if args and args[0] == "sync":
+        await message.answer("⏳ Тягну останні 2 дні з Garmin…")
+        try:
+            async with database.session() as db:
+                today = garmin.today_local()
+                from datetime import timedelta
+                days = [today - timedelta(days=1), today]
+                n = await garmin.sync(db, message.from_user.id, days)
+                await health.fill_workload(db, message.from_user.id, days)
+                st = await garmin.load_state(db)
+                st.pop("last_error", None)
+                await garmin.save_state(db, st)
+            await message.answer(f"✅ Синхронізовано днів: {n}.")
+        except garmin.GarminUnavailable as e:
+            await message.answer(health.GARMIN_REASON.get(str(e)) or
+                                 f"Garmin не пускає ({str(e)[:40]}).")
+        except Exception as e:
+            await message.answer(f"Не вдалося ({type(e).__name__}). Деталі в логах.")
+        return
+    async with database.session() as db:
+        st = await garmin.load_state(db)
+        n, first, last = (await db.execute(select(
+            func.count(), func.min(HealthDaily.day), func.max(HealthDaily.day)).where(
+            HealthDaily.user_id == message.from_user.id,
+            HealthDaily.sleep_sec.isnot(None)))).one()
+    lines = ["⌚ <b>Garmin</b>"]
+    if garmin.mfa_pending():
+        lines.append("🔐 Чекаю код: /garmin_code 123456")
+    if st.get("last_error"):
+        lines.append(f"⚠️ Остання помилка: {briefs.h(st['last_error'])}")
+    if st.get("last_ok"):
+        when = _dt.fromisoformat(st["last_ok"]).astimezone(health.tz()).strftime("%d.%m %H:%M")
+        lines.append(f"✅ Остання синхронізація: {when}")
+    lines.append(f"📚 Ночей у базі: {n}" + (f" ({first:%d.%m.%Y} – {last:%d.%m.%Y})" if n else ""))
+    if not st.get("backfill_done"):
+        lines.append(f"⏳ Історія довантажується (до {settings.garmin_backfill_days} днів)")
+    lines.append("Команди: /garmin sync · /health · /health 7 | 90")
+    await send_html(bot_instance, message.chat.id, "\n".join(lines))
+
+
+@router.message(Command("garmin_code"))
+async def cmd_garmin_code(message: Message) -> None:
+    """R16: Garmin's one-time login code. The message is deleted at once."""
+    if not _is_owner(message):
+        return
+    from app.core import garmin
+    code = ((message.text or "").split(maxsplit=1)[1:] or [""])[0].strip()
+    try:
+        await message.delete()
+    except Exception:
+        pass
+    if not code.isdigit():
+        await bot_instance.send_message(message.chat.id, "Формат: /garmin_code 123456")
+        return
+    async with database.session() as db:
+        ok = await garmin.finish_mfa(db, code)
+    await bot_instance.send_message(
+        message.chat.id, "✅ Garmin підключено. Перші дані — за кілька хвилин."
+        if ok else "Код не підійшов або прострочився. Наступна спроба входу — "
+                   "автоматично за годину, або /garmin sync.")
+
+
+@router.message(Command("health"))
+async def cmd_health(message: Message) -> None:
+    """R16: health × workload — trends and the owner's own patterns."""
+    if not _is_owner(message):
+        return
+    from app.core import health
+    args = (message.text or "").split()[1:]
+    days = int(args[0]) if args and args[0].isdigit() and 3 <= int(args[0]) <= 180 else 30
+    async with database.session() as db:
+        if args and args[0] in ("today", "сьогодні"):
+            text = await health.morning_card(db, message.from_user.id) or \
+                "Сьогоднішня ніч ще не синхронізувалась з Garmin."
+        else:
+            text = await health.report_text(db, message.from_user.id, days)
+    await send_html(bot_instance, message.chat.id, text)
 
 
 @router.message(Command("power_here"))
@@ -2507,6 +2740,9 @@ async def on_callback(cb: CallbackQuery) -> None:
         return
     if action == "sc":  # R14 smart charging — token, not a UUID
         await _sc_callback(cb, parts)
+        return
+    if action == "at":  # R16 attention bus — event id, not a UUID
+        await _at_callback(cb, parts)
         return
     if action == "dom":  # domain-switch button — value is not a UUID
         try:

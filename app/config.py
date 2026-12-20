@@ -5,8 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
-APP_VERSION = "r15"
-APP_RELEASE = ("R15 — віджет світла для Android: GET /widget/power")
+APP_VERSION = "r16"
+APP_RELEASE = ("R16 — Garmin: готовність, аналітика здоров'я, шина сповіщень P0–P3")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
@@ -140,6 +140,28 @@ class Settings(BaseSettings):
     bookings_alert_group: int = 8
     bookings_alert_lastminute_days: int = 3
     bookings_alert_cancel_eur: float = 3000
+
+    # R16: attention bus — one place decides what reaches the owner's wrist.
+    # The PAGER chat is the only chat that should vibrate the Garmin (a group
+    # with the bot; /pager_here inside it overrides this). Empty = private chat.
+    attention_chat_id: str = ""
+    attention_quiet: str = "23:00-07:30"   # Kyiv; P1 held, P0 still rings
+    attention_p1_cap: int = 15             # P1 pages a day; beyond → P2
+    attention_repeat_min: int = 5          # P0 repeats until ✅ …
+    attention_repeat_max: int = 2          # … at most this many times
+    # R16: Garmin Connect (unofficial API, library garminconnect ≥ 0.3).
+    # GARMIN_TOKENS (JSON from scripts/garmin_tokens.py) or email + password;
+    # the refreshed tokens are kept Fernet-encrypted in app_state.
+    garmin_email: str = ""
+    garmin_password: str = ""
+    garmin_tokens: str = ""
+    garmin_sync_min: int = 60              # regular sync; 0 disables Garmin
+    garmin_morning: str = "05:30-11:30"    # every 10 min until last night lands
+    garmin_backfill_days: int = 90
+    # R16: Railway fleet watch — account token (Workspace = No workspace).
+    railway_api_token: str = ""
+    fleet_poll_min: int = 5                # 0 disables
+    fleet_ignore: str = ""                 # service names to skip, comma-separated
 
     # Cowork knowledge channel: enables POST /admin/ingest when set
     admin_token: str = ""

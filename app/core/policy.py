@@ -27,6 +27,7 @@ _RULES: dict[str, tuple[str, bool, bool]] = {
     "wiki.read": ("L0", True, False),
     "travelon.read": ("L0", True, False),  # read-only XML report, never writes
     "power.read": ("L0", True, False),  # R8.2 home power / Deye, read-only
+    "health.read": ("L0", True, False),  # R16 Garmin numbers, personal, read-only
     # L1 — internal writes: automatic (undo-able)
     "raw_event.create": ("L1", True, False),
     "memory.candidate_create": ("L1", True, False),

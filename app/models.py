@@ -557,3 +557,82 @@ class TokenUsage(Base):
     web_searches: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     approx: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class HealthDaily(Base):
+    """R16: one day of the owner's Garmin numbers + that day's workload COUNTS.
+
+    Personal domain only. Garmin fields are numbers and Garmin's own status
+    words; the workload columns are deterministic counts across domains
+    (meetings, minutes in meetings, TravelON orders created, messages to the
+    bot, pager alerts) — never titles, names or content (DECISIONS
+    2026-12-20). `day` is the local calendar day: sleep fields describe the
+    night that ENDED on that morning, activity / stress the day itself."""
+    __tablename__ = "health_daily"
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", name="uq_health_daily_user_day"),
+        _domain_check("ck_health_daily_domain"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger)
+    domain: Mapped[str] = mapped_column(String(32), default="personal")
+    day: Mapped[date] = mapped_column(Date)
+    # night before `day`
+    sleep_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    deep_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rem_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    awake_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sleep_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bed_min: Mapped[int | None] = mapped_column(Integer, nullable=True)    # local min of day
+    wake_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hrv_night: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hrv_week: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hrv_low: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hrv_high: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hrv_status: Mapped[str] = mapped_column(String(24), default="")
+    readiness: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    readiness_level: Mapped[str] = mapped_column(String(24), default="")
+    # the day itself
+    rhr: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bb_wake: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bb_high: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bb_low: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bb_charged: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bb_drained: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stress_avg: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stress_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stress_high_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    steps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    intensity_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # workload counts (deterministic, cross-domain COUNTS only)
+    load_meetings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_meeting_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_bookings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_msgs: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_late_msgs: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_alerts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    load_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AttentionEvent(Base):
+    """R16: every event offered to the attention bus — sent, held, merged or
+    only logged. Technical metadata about the bot's OWN notifications, owner-
+    only and explicitly cross-domain like token_usage: a short title we
+    built ourselves, never a mail body or a secret."""
+    __tablename__ = "attention_events"
+    __table_args__ = (Index("ix_attention_events_at", "at"),
+                      Index("ix_attention_events_key", "dedupe_key", "at"))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    kind: Mapped[str] = mapped_column(String(48))
+    level: Mapped[int] = mapped_column(Integer)          # effective 0..3
+    base_level: Mapped[int] = mapped_column(Integer)     # before prefs / cap
+    status: Mapped[str] = mapped_column(String(16))      # sent|held|flushed|dup|home|log|snoozed|demoted
+    dedupe_key: Mapped[str] = mapped_column(String(160), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    repeats: Mapped[int] = mapped_column(Integer, default=0)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

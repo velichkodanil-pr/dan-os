@@ -79,6 +79,7 @@ PAGE_HTML = """<!doctype html>
   <button data-tab="memory"><span class="ico">🧠</span>Пам'ять</button>
   <button data-tab="biz" id="bizTab" style="display:none"><span class="ico">🧳</span>Бізнес</button>
   <button data-tab="pow" id="powTab" style="display:none"><span class="ico">⚡</span>Дім</button>
+  <button data-tab="hlt" id="hltTab" style="display:none"><span class="ico">⌚</span>Здоров'я</button>
 </nav>
 <script>
 const tg = window.Telegram.WebApp;
@@ -169,7 +170,7 @@ function renderPow() {
     <div class="sub">${POW.since ? 'з ' + esc(POW.since) + ' · ' : ''}без світла сьогодні: ${esc(POW.off_today)}</div></div>`;
   for (const s of POW.stations) {
     const soc = s.soc === undefined || s.soc === null ? '—' : (s.approx ? '≈' : '') + Math.round(s.soc) + '%';
-    const off = s.online === false ? '<div class="sub due-over">⚪ інвертор не на зв\'язку</div>' : '';
+    const off = s.online === false ? '<div class="sub due-over">⚪ інвертор не на зв\\'язку</div>' : '';
     h += `<h2>${esc(s.name)} · ${s.grid === 'on' ? '🟢 мережа є' : '🔴 мережі нема'} з ${esc(s.since)}</h2>
       <div class="grid">
         <div class="stat"><div class="num">${soc}</div><div class="lbl">батарея${s.runtime ? ' · ~' + esc(s.runtime) : ''}${s.temp === undefined || s.temp === null ? '' : ' · ' + (s.temp < 5 ? '❄️' : s.temp > 45 ? '🔥' : '🌡') + ' ' + Number(s.temp).toFixed(1) + '°C'}</div></div>
@@ -180,6 +181,68 @@ function renderPow() {
       <div class="card" style="margin-top:8px">${curveSvg((POW.curves || {})[s.name.toLowerCase()])}</div>`;
   }
   h += `<div class="empty" style="padding:12px"><a href="#" style="color:var(--link)" onclick="POW=null;loadPow();return false">оновити</a> · звіт: /energy · дозаряд: /precharge</div>`;
+  return h;
+}
+
+let HLT = null, HLT_LOADING = false;
+async function loadHlt() {
+  if (HLT_LOADING) return;
+  HLT_LOADING = true; render();
+  try { const r = await fetch('/webapp/api/health', { headers: HDRS }); HLT = await r.json(); }
+  catch (e) { HLT = { ok: false }; }
+  HLT_LOADING = false; render();
+}
+
+function barsSvg(vals, col, opt) {
+  opt = opt || {};
+  const pts = vals.map((v, i) => [i, v]).filter(p => p[1] !== null && p[1] !== undefined);
+  if (pts.length < 2) return '<div class="sub">Ще мало даних</div>';
+  const W = 320, H = 90, n = vals.length, bw = W / n;
+  const lo = opt.min !== undefined ? opt.min : Math.min(...pts.map(p => p[1]));
+  const hi = Math.max(lo + 1, ...pts.map(p => p[1]));
+  const y = v => (H - 4 - (v - lo) / (hi - lo) * (H - 14)).toFixed(1);
+  let g = '';
+  if (opt.band) {
+    const [bl, bh] = opt.band;
+    g += vals.map((_, i) => (bl[i] && bh[i]) ? '<rect x="' + (i * bw).toFixed(1) + '" y="' + y(bh[i]) +
+      '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, y(bl[i]) - y(bh[i])).toFixed(1) +
+      '" fill="#2e9e5b" opacity=".18"/>' : '').join('');
+  }
+  if (opt.line) {
+    g += '<polyline fill="none" stroke="' + col + '" stroke-width="2" points="' +
+      pts.map(p => ((p[0] + .5) * bw).toFixed(1) + ',' + y(p[1])).join(' ') + '"/>';
+  } else {
+    g += pts.map(p => '<rect x="' + (p[0] * bw + 1).toFixed(1) + '" y="' + y(p[1]) + '" width="' +
+      Math.max(1, bw - 2).toFixed(1) + '" height="' + (H - 4 - y(p[1])).toFixed(1) + '" fill="' + col +
+      '" rx="1.5"/>').join('');
+  }
+  const last = pts[pts.length - 1][1];
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '">' + g + '</svg>' +
+    '<div class="sub">остання: ' + (opt.fmt ? opt.fmt(last) : last) + ' · діапазон ' +
+    (opt.fmt ? opt.fmt(Math.min(...pts.map(p => p[1]))) : Math.min(...pts.map(p => p[1]))) + '–' +
+    (opt.fmt ? opt.fmt(hi) : hi) + '</div>';
+}
+
+function renderHlt() {
+  if (HLT_LOADING || !HLT) return '<div class="empty">⌚ Питаю Garmin…</div>';
+  if (!HLT.ok) return '<div class="empty">' + (HLT.wrong_domain ? 'Вкладка доступна в особистому домені' : 'Дані зараз недоступні') + '</div>';
+  const S = HLT.series;
+  if (!S.days.length) return '<div class="empty">Даних Garmin ще немає — /garmin</div>';
+  const hh = v => Math.floor(v) + ':' + String(Math.round((v % 1) * 60)).padStart(2, '0');
+  let h = HLT.card ? '<div class="card" style="white-space:pre-wrap">' + esc(HLT.card) + '</div>' : '';
+  const block = (t, svg) => '<h2>' + t + '</h2><div class="card">' + svg + '</div>';
+  h += block('😴 Сон, год', barsSvg(S.sleep_h, '#6ab3f3', {min: 0, fmt: hh}));
+  h += block('💚 HRV, мс (зелене — твій коридор)', barsSvg(S.hrv, '#2e9e5b', {line: true, band: [S.hrv_low, S.hrv_high]}));
+  h += block('🔋 Body Battery зранку', barsSvg(S.bb_wake, '#f2b33d', {min: 0}));
+  h += block('😮‍💨 Стрес за день', barsSvg(S.stress, '#e5636c', {min: 0}));
+  h += block('📅 Зустрічі, год', barsSvg(S.meet_h, '#8b7cf6', {min: 0, fmt: hh}));
+  h += block('❤️ Пульс спокою', barsSvg(S.rhr, '#e5636c', {line: true}));
+  if (HLT.patterns.length || HLT.weekday) {
+    h += '<h2>Закономірності</h2>';
+    for (const p of HLT.patterns) h += '<div class="card">' + esc(p) + '</div>';
+    if (HLT.weekday) h += '<div class="card">' + esc(HLT.weekday) + '</div>';
+  }
+  h += '<div class="empty" style="padding:12px">' + S.days.length + ' дн. · /health 90 — звіт у чаті</div>';
   return h;
 }
 
@@ -292,12 +355,14 @@ function render() {
   view.innerHTML = TAB === 'today' ? renderToday()
                  : TAB === 'review' ? renderReview()
                  : TAB === 'biz' ? renderBiz()
-                 : TAB === 'pow' ? renderPow() : renderMemory();
+                 : TAB === 'pow' ? renderPow()
+                 : TAB === 'hlt' ? renderHlt() : renderMemory();
   const n = DATA.approvals.length + DATA.memory_candidates.length;
   document.getElementById('revBadge').innerHTML =
     n ? `<span class="badge">${n}</span>` : '';
   if (DATA.travelon) document.getElementById('bizTab').style.display = '';
   if (DATA.power) document.getElementById('powTab').style.display = '';
+  if (DATA.health) document.getElementById('hltTab').style.display = '';
   document.querySelectorAll('nav button').forEach(b =>
     b.classList.toggle('active', b.dataset.tab === TAB));
 }
@@ -307,7 +372,8 @@ document.getElementById('nav').addEventListener('click', e => {
   if (!b) return;
   TAB = b.dataset.tab;
   if (TAB === 'biz' && !BIZ) loadBiz();
-  else if (TAB === 'pow' && !POW) loadPow(); else render();
+  else if (TAB === 'pow' && !POW) loadPow();
+  else if (TAB === 'hlt' && !HLT) loadHlt(); else render();
 });
 load();
 </script>

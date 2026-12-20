@@ -311,6 +311,53 @@ async def calendar_range(access_token: str, start: datetime, end: datetime) -> l
     return events[:25]
 
 
+async def calendar_busy(access_token: str, start: datetime,
+                        end: datetime) -> list[tuple[datetime, datetime]]:
+    """R16: (start, end) of TIMED events across visible calendars — times only,
+    no titles (workload analytics). All-day, «free» and declined events are
+    left out; the same slot in two calendars counts once. Paginated."""
+    from urllib.parse import quote
+    headers = {"Authorization": f"Bearer {access_token}"}
+    out: set[tuple[datetime, datetime]] = set()
+    async with httpx.AsyncClient(timeout=30) as client:
+        for cal in (await _calendar_list(client, headers))[:10]:
+            token = None
+            for _ in range(10):
+                params = {"timeMin": start.isoformat(), "timeMax": end.isoformat(),
+                          "singleEvents": "true", "maxResults": 250,
+                          "fields": "nextPageToken,items(start,end,transparency,"
+                                    "attendees(self,responseStatus))"}
+                if token:
+                    params["pageToken"] = token
+                resp = await client.get(
+                    "https://www.googleapis.com/calendar/v3/calendars/"
+                    f"{quote(cal.get('id', 'primary'), safe='')}/events",
+                    headers=headers, params=params)
+                if resp.status_code in (401, 403) and cal.get("primary"):
+                    raise CalendarAccessError(str(resp.status_code))
+                if resp.status_code != 200:
+                    break
+                body = resp.json()
+                for item in body.get("items", []):
+                    s, e = item.get("start", {}), item.get("end", {})
+                    if "dateTime" not in s or "dateTime" not in e:
+                        continue
+                    if item.get("transparency") == "transparent":
+                        continue
+                    if any(a.get("self") and a.get("responseStatus") == "declined"
+                           for a in item.get("attendees") or []):
+                        continue
+                    try:
+                        out.add((datetime.fromisoformat(s["dateTime"]),
+                                 datetime.fromisoformat(e["dateTime"])))
+                    except ValueError:
+                        continue
+                token = body.get("nextPageToken")
+                if not token:
+                    break
+    return sorted(out)
+
+
 async def calendar_today(access_token: str) -> list[dict]:
     tz = ZoneInfo(settings.tz_name)
     start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)

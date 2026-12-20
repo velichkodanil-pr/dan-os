@@ -287,7 +287,7 @@ async def _run_rituals(run_brief, run_checkin, run_digest, run_weekly,
 async def _loop(send_message, run_brief, run_checkin, run_digest, run_weekly,
                 run_debts=None, run_tv_sync=None, run_english=None,
                 run_power=None, run_bookings_digest=None,
-                run_bookings_alerts=None) -> None:
+                run_bookings_alerts=None, run_health=None) -> None:
     while True:
         try:
             await _fire_due(send_message)
@@ -299,6 +299,25 @@ async def _loop(send_message, run_brief, run_checkin, run_digest, run_weekly,
                                 run_bookings_alerts)
         except Exception:
             logger.exception("scheduler tick failed")
+        # R16: the attention bus (P0 repeats, quiet-hours flush), the Railway
+        # fleet watch and the Garmin sync — each isolated, like power.
+        try:
+            from app.core import attention
+            await attention.tick()
+        except Exception:
+            logger.exception("attention tick failed")
+        try:
+            from app.core import fleet
+            if fleet.enabled():
+                await _run_interval("fleet", settings.fleet_poll_min,
+                                    lambda _owner: fleet.tick())
+        except Exception:
+            logger.exception("fleet tick failed")
+        if run_health is not None:
+            try:
+                await run_health()
+            except Exception:
+                logger.exception("health tick failed")
         # R8: power status is not a daily ritual — it self-throttles to
         # POWER_POLL_SECONDS and must never block reminders if it breaks.
         if run_power is not None:
@@ -312,12 +331,12 @@ async def _loop(send_message, run_brief, run_checkin, run_digest, run_weekly,
 def start(send_message, run_brief, run_checkin, run_digest, run_weekly,
           run_debts=None, run_tv_sync=None, run_english=None,
           run_power=None, run_bookings_digest=None,
-          run_bookings_alerts=None) -> None:
+          run_bookings_alerts=None, run_health=None) -> None:
     global _task
     _task = asyncio.create_task(
         _loop(send_message, run_brief, run_checkin, run_digest, run_weekly,
               run_debts, run_tv_sync, run_english, run_power,
-              run_bookings_digest, run_bookings_alerts))
+              run_bookings_digest, run_bookings_alerts, run_health))
     logger.info("Reminder scheduler started (poll every %ss)", POLL_SECONDS)
 
 

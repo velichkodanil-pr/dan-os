@@ -13,6 +13,22 @@ and NEXT._
 
 
 
+## R16 — Garmin readiness, health × workload, attention bus: CODE COMPLETE 2026-12-20
+
+`app/core/attention.py` (bus P0–P3, pager chat, quiet hours, cap, P0
+repeats, 🔕/⏸), `app/core/garmin.py` (garminconnect, encrypted tokens,
+MFA), `app/core/health.py` (workload counts, morning card, analytics,
+scheduler job), `app/core/fleet.py` (Railway watch); migration
+`e7f8a9b0c1d2` (health_daily, attention_events); `/alerts`, `/pager_here`,
+`/garmin`, `/garmin_code`, `/health`; brief + weekly blocks; chat tool
+`health_garmin`; Mini App tab ⌚; producers wired: power card pushes, Ajax,
+TravelON alerts, provider alerts. Tests `tests/test_r16_attention.py`,
+`tests/test_r16_health.py`. Full suite: 564 passed (test_r61d deselected —
+its date-dependent pair). Also fixed: the Mini App script did not parse
+(«зв\'язку» in the ⚡ tab collapsed to a bare quote in the Python string),
+so every tab hung on «Завантаження…»; pinned by `test_mini_app_script_parses`. NOT live until the owner sets GARMIN_* and
+RAILWAY_API_TOKEN and creates the pager group (NEXT R16).
+
 ## R15 — Public power snapshot for the Android widget: CODE COMPLETE, PUSHED 2026-12-19
 
 `app/core/power_widget.py` (pure `build` / `curve_points` + cached

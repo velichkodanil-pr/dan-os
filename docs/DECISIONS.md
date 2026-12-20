@@ -2,6 +2,65 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-20 — R16 Garmin fenix 7: readiness, health × workload, attention bus
+
+Owner ask (20.12): «Давай спершу 2-4 роби. Добре подумай та розроби
+екосистему сповіщень» — ideas 2 (morning brief from Garmin), 3 (health and
+productivity analytics), 4 (critical alerts that vibrate the watch). This
+lifts «Health» out of the Out-of-scope list for the personal domain only.
+
+**Attention bus (`app/core/attention.py`).** The fenix vibrates for every
+notification of an app Garmin Connect mirrors; it filters by app, not by
+chat or Android channel, and a Telegram «silent» message still lands in the
+shade. So the watch is tuned chat by chat: ONE pager chat (a group with the
+bot, `/pager_here`) stays unmuted, every other DAN.OS chat is muted on the
+phone. Producers offer events with a KIND; the bus decides the level:
+P0 critical (pager, any hour, repeats every 5 min until ✅, max 2),
+P1 important (pager by day; held in quiet hours 23:00–07:30 and flushed as
+one summary; above 15 a day demoted to P2), P2 info (never on the pager),
+P3 log. Owner tuning without code: 🔕 (one level down for good), ⏸ (kind
+silent 24 h; never hides a P0), `/alerts set|reset|quiet|test`. Defaults:
+Ajax alarm P0; Ajax trouble / hub offline, inverter & battery alarms,
+TravelON big orders / cancellations, Railway bot down, model provider down
+P1; grid lost / restored, recoveries, Garmin access, token spend P2; Ajax
+arm / disarm P3. Producers keep their own detailed «home» messages; the
+pager carries a watch-first line (meaning in the first ~40 chars).
+`attention_events` keeps every offer (short title we built, no bodies) —
+technical metadata, owner-only, cross-domain like token_usage.
+
+**Garmin (`app/core/garmin.py`).** Community library `garminconnect ≥
+0.3.22` (own SSO + DI tokens, garth dropped). Password only in Railway
+variables; session tokens Fernet-encrypted in app_state and rewritten after
+every sync. Fallback for blocked cloud logins: `scripts/garmin_tokens.py` on
+the owner's computer → `GARMIN_TOKENS`. MFA: `/garmin_code 123456` — a
+one-time code is not a stored secret; the message is deleted at once and
+never logged. Login problems are not retried every 10 min (Garmin locks
+accounts; each MFA attempt mails a code): MFA / refused tokens wait a day.
+Sync: hourly (today + yesterday), every 10 min in 05:30–11:30 until last
+night lands, history backfilled 7 days per run up to 90 days.
+
+**Health × workload (`app/core/health.py`, table `health_daily`).** Personal
+domain. Workload columns are deterministic COUNTS read from each domain
+separately — meetings and minutes in meetings (union of intervals, declined
+and «free» events excluded, no titles stored or read), TravelON orders
+created (report by created date), messages to the bot (and after 23:00),
+pages per day. This is the only cross-domain join and it carries no content
+and no model. Morning card in the brief (or right after it, once): Garmin
+Training Readiness, sleep, HRV against its own corridor, Body Battery, RHR
+against the 28-day median, today's meetings, ≤ 3 rule-based tips. Analytics:
+trends vs the previous period, Spearman ρ with n ≥ 14 and |ρ| ≥ 0.3 shown as
+«top vs bottom third» numbers, the most stressful weekday. `/health`, the
+Sunday report block, chat tool `health_garmin` (personal only), Mini App
+tab ⌚.
+
+**Railway fleet watch (`app/core/fleet.py`).** Account token in
+`RAILWAY_API_TOKEN`; one GraphQL query every 5 min; latest deployment
+FAILED / CRASHED → one P1 per deployment; recovery → P2. Read-only.
+
+Deferred (not in R16): flight delays of TravelON tourists, payments from
+Kasa, a Connect IQ glance/watch face (idea 1), structured workouts (idea 5),
+an ntfy channel.
+
 ## 2026-12-19 — R15 public power snapshot for the Android Home screen widget
 
 Owner ask (19.12): the Yablunivka inverter's main figures on an Android Home

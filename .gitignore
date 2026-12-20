@@ -11,3 +11,4 @@ venv/
 .idea/
 .vscode/
 *.sqlite3
+scripts/garmin_tokens.json

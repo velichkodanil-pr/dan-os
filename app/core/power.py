@@ -55,7 +55,8 @@ class PowerEvent:
 
 
 class Sender(Protocol):
-    async def send(self, text: str, silent: bool = True) -> int: ...
+    async def send(self, text: str, silent: bool = True,
+                   kind: str | None = None) -> int: ...
     async def edit(self, message_id: int, text: str) -> bool: ...
     async def pin(self, message_id: int) -> None: ...
 
@@ -428,7 +429,8 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
         from app.core import ajax_sia
         ajax_line = ajax_sia.card_line(await ajax_sia.load(db), now_ms, _at)
         async def _loud(text: str, loud: bool) -> None:
-            await sender.send(text, silent=not loud)
+            await sender.send(text, silent=not loud,
+                              kind="ajax.event" if loud else "ajax.info")
         await ajax_sia.offline_check(db, now_ms, _loud)
     except Exception:
         logger.exception("power: ajax line failed")
@@ -446,7 +448,8 @@ async def tick(db, sender: Sender, now_ms: int | None = None,
         logger.info("power: overall changed to %s — push", target)
         if settings.power_push:
             try:
-                await sender.send(push_text(state, target, now_ms), silent=True)
+                await sender.send(push_text(state, target, now_ms), silent=True,
+                                  kind="power.grid")
             except Exception:
                 logger.exception("power: push failed")
         state["notified"] = target

@@ -125,6 +125,16 @@ TOOL_DEFS = [
                     "світло», «скільки батареї», «яка температура батареї», «на "
                     "скільки вистачить», «скільки сьогодні не було світла».",
      "input_schema": {"type": "object", "properties": {}, "required": []}},
+    {"name": "health_garmin",
+     "description": "Здоров'я Данила з годинника Garmin fenix 7: сон (тривалість, "
+                    "оцінка, фази, відбій/підйом), HRV і його коридор, пульс спокою, "
+                    "Body Battery, стрес, кроки, Training Readiness по днях, плюс "
+                    "навантаження дня (зустрічі, хвилини в календарі, заявки, "
+                    "сповіщення). Використовуй на «як я спав», «який у мене стрес», "
+                    "«чи відновився я», «як сон залежить від зустрічей». days — "
+                    "скільки останніх днів (1–90, за замовчуванням 7).",
+     "input_schema": {"type": "object", "properties": {
+         "days": {"type": "integer"}}, "required": []}},
 ]
 
 _POLICY = {"wiki_index": "wiki.read", "wiki_page": "wiki.read",
@@ -134,7 +144,8 @@ _POLICY = {"wiki_index": "wiki.read", "wiki_page": "wiki.read",
            "travelon_order": "travelon.read",
            "travelon_document": "travelon.read",
            "travelon_stats": "travelon.read",
-           "home_power": "power.read"}
+           "home_power": "power.read",
+           "health_garmin": "health.read"}
 
 # §10: TravelON tools are a domain-scoped capability, not a general one. They
 # are hidden from the model outside the travelon domain (tools_for_domain) AND
@@ -151,7 +162,7 @@ _TRAVELON_WRONG_DOMAIN = {
 
 
 # R8.2: home power is PERSONAL — the mirror image of the TravelON gate.
-_PERSONAL_TOOLS = {"home_power"}
+_PERSONAL_TOOLS = {"home_power", "health_garmin"}
 _PERSONAL_WRONG_DOMAIN = {
     "error": "wrong_domain",
     "note": "Дані про світло й енергію вдома доступні лише в особистому "
@@ -440,7 +451,33 @@ async def _t_home_power(db, user_id, domain, args):
             "off_7d_min": w_min, "outages_7d": w_cnt}
 
 
+async def _t_health_garmin(db, user_id, domain, args):
+    """R16: numbers only, newest last; plus the owner's own patterns."""
+    from datetime import timedelta
+    from app.core import garmin, health
+    try:
+        days = max(1, min(90, int(args.get("days") or 7)))
+    except (TypeError, ValueError):
+        days = 7
+    today = garmin.today_local()
+    rows = await health.rows_between(db, user_id, today - timedelta(days=days - 1), today)
+    if not rows:
+        return {"note": "Даних Garmin немає (не підключено або ще не синхронізовано). /garmin"}
+    cols = ("sleep_sec", "sleep_score", "deep_sec", "rem_sec", "bed_min", "wake_min",
+            "hrv_night", "hrv_low", "hrv_high", "hrv_status", "readiness",
+            "readiness_level", "rhr", "bb_wake", "bb_high", "bb_low", "stress_avg",
+            "stress_high_min", "steps", "load_meetings", "load_meeting_min",
+            "load_bookings", "load_alerts")
+    span = await health.rows_between(db, user_id, today - timedelta(days=60), today)
+    return {"note": "sleep/HRV/readiness of a day = the night that ended that morning; "
+                    "bed_min/wake_min = local minutes of day",
+            "days": [{"day": r.day.isoformat(), **{c: getattr(r, c) for c in cols}}
+                     for r in rows],
+            "patterns": [health.finding_line(f) for f in health.findings(span)[:5]]}
+
+
 _EXECUTORS = {"home_power": _t_home_power,
+              "health_garmin": _t_health_garmin,
               "wiki_index": _t_wiki_index, "wiki_page": _t_wiki_page,
               "search_knowledge": _t_search_knowledge,
               "get_calendar": _t_get_calendar,

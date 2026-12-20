@@ -107,6 +107,7 @@ async def overview(x_telegram_init_data: str = Header(default="")) -> dict:
         "travelon": bool(settings.travelon_token) and domain == Domain.TRAVELON,
         # ⚡ home power tab only in the personal domain (R8.2)
         "power": domain == Domain.PERSONAL and bool(settings.power_mail_from),
+        "health": domain == Domain.PERSONAL and garmin_configured(),
         "domain": domain.value,
         "domain_label": domain_label(domain),
     }
@@ -177,6 +178,32 @@ async def power_tab(x_telegram_init_data: str = Header(default="")) -> dict:
             "stations": stations, "curves": _POWER_CACHE["data"] or {},
             "off_today": power.dur(off_min) if off_min else "0", "outages": off_cnt,
             "tariff": settings.power_tariff_uah}
+
+
+def garmin_configured() -> bool:
+    from app.core import garmin
+    return garmin.configured()
+
+
+@router.get("/webapp/api/health")
+async def health_tab(x_telegram_init_data: str = Header(default="")) -> dict:
+    """⌚ tab (R16): 60 days of Garmin numbers + workload, the card, patterns.
+    Personal domain only; numbers, no content."""
+    from datetime import timedelta
+    from app.core import garmin, health
+    user_id = _auth(x_telegram_init_data)
+    async with database.session() as db:
+        if await get_active_domain(db, user_id) != Domain.PERSONAL:
+            return {"ok": False, "wrong_domain": True}
+        today = garmin.today_local()
+        rows = await health.rows_between(db, user_id, today - timedelta(days=59), today)
+        span = await health.rows_between(db, user_id, today - timedelta(days=60), today)
+        card = await health.morning_card(db, user_id, today)
+    import re
+    return {"ok": True, "series": health.series(rows),
+            "card": re.sub(r"<[^>]+>", "", card) if card else "",
+            "patterns": [health.finding_line(f) for f in health.findings(span)[:5]],
+            "weekday": health.weekday_line(span) or ""}
 
 
 @router.get("/widget/power")
