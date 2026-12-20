@@ -628,16 +628,23 @@ async def current_plan(db) -> dict | None:
 
 # ---------- 1b. morning line (db) ----------
 
-async def morning_line(db, user_id: int, today: date, row, base) -> str | None:
+async def day_verdict(db, user_id: int, today: date, row,
+                      base) -> tuple[int, list[str], dict | None]:
+    """The verdict with its inputs from the db; also used by the watch face (R18)."""
     from app.core import fitness
+    snap = await fitness.load_snapshot(db)
+    status = snap.get("status") if snap.get("status_on") in (
+        today.isoformat(), (today - timedelta(days=1)).isoformat()) else None
+    y = await fitness.activities_between(db, user_id, today - timedelta(days=1),
+                                         today - timedelta(days=1))
+    tier, reasons = verdict(row, base, y, status)
+    return tier, reasons, planned_on(await current_plan(db), today)
+
+
+async def morning_line(db, user_id: int, today: date, row, base) -> str | None:
     try:
-        snap = await fitness.load_snapshot(db)
-        status = snap.get("status") if snap.get("status_on") in (
-            today.isoformat(), (today - timedelta(days=1)).isoformat()) else None
-        y = await fitness.activities_between(db, user_id, today - timedelta(days=1),
-                                             today - timedelta(days=1))
-        tier, reasons = verdict(row, base, y, status)
-        return verdict_line(tier, reasons, planned_on(await current_plan(db), today))
+        tier, reasons, planned = await day_verdict(db, user_id, today, row, base)
+        return verdict_line(tier, reasons, planned)
     except Exception:
         logger.exception("trainer: morning line failed")
         return None
