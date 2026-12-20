@@ -2,6 +2,29 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-20 — R17 Doctor + coach (R17a data first)
+
+Owner ask (20.12): «щоб ти як доктор і тренер вів би мій стан здоровʼя і
+розвитку»; «ти можеш все взяти з Гарміна?». Design doc:
+https://claude.ai/artifact/83P8GecsqvJCU3QkKYQRgK. Stages: R17a data + intake,
+R17b coach (day verdict by rules, weekly plan, structured workouts to the
+watch via garminconnect upload_workout + schedule_workout behind preview +
+button), R17c doctor (early-warning flags, lab PDFs → values, screening
+calendar). Not a substitute for a physician: say plainly when to see one.
+
+R17a decisions:
+- Read-only Garmin: user-settings (profile), training status, activities by
+  date, body composition. Every 6 h after a good wellness sync; activities
+  backfill `GARMIN_BACKFILL_DAYS` once, then re-read the last 3 days.
+- Activity names are owner free text → not stored; type key + numbers only.
+- Profile + status snapshot in app_state `fitness_profile`; per-day weight,
+  VO2max, loads, status on health_daily for trends. Age is stored, the birth
+  date is not.
+- Owner answers (goal, illnesses, meds, injuries, labs) → `/coach_note` →
+  app_state `coach_intake` (≤ 40 notes), personal domain only, scanned for
+  secrets first. Exposed to the model only via the personal-only
+  `health_garmin` tool.
+
 ## 2026-12-20 — R16 Garmin fenix 7: readiness, health × workload, attention bus
 
 Owner ask (20.12): «Давай спершу 2-4 роби. Добре подумай та розроби

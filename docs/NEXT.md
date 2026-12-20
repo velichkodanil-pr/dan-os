@@ -1,5 +1,15 @@
 # NEXT — the one authorized round
 
+## Round 17a — Coach data from Garmin (CURRENT)
+
+1. Railway logs within ~1 h of deploy: `fitness: synced (N activities, M weigh-ins)`;
+   no `fitness: sync failed`.
+2. `/coach` → profile (age, height, weight, VO2max, fitness age, LTHR), training
+   status and loads, last 28 / 90 days of training; `/coach sync` forces a pull.
+3. Answer the questions with `/coach_note …` (goal, health, labs, time, style).
+4. Next: R17b (day verdict, weekly plan, structured workouts pushed to the fenix)
+   and R17c (early-warning flags, lab PDFs, screening calendar) — see DECISIONS.
+
 ## Round 16 — Garmin + attention bus (CURRENT)
 
 Owner steps, in this order:

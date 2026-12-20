@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
 APP_VERSION = "r16"
-APP_RELEASE = ("R16 — Garmin: готовність, аналітика здоров'я, шина сповіщень P0–P3")
+APP_RELEASE = ("R17a — тренер: профіль атлета, тренування й навантаження з Garmin")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
