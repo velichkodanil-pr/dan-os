@@ -13,6 +13,19 @@ and NEXT._
 
 
 
+## R17b — Trainer: day verdict, weekly plan, workouts on the watch: CODE COMPLETE 2026-12-20
+
+`app/core/trainer.py`: rule-based day verdict (readiness, HRV corridor, RHR vs
+28-day median, sleep, yesterday's hard session, ACWR) appended to the morning
+card against today's plan; Sunday `COACH_PLAN_TIME` (19:30) plan for next
+week — model draft (chat model, JSON) or rule-based fallback, guardrails in
+`validate` (≤ 6 sessions, ≤ 2 hard never on consecutive days, one a day,
+volume ≤ +15 % + 30 min over the 28-day weekly average); preview + ✅ (policy
+`workout.schedule`, L3) → Garmin upload_workout + schedule_workout, audited;
+silent after-workout note per new activity (activities now synced hourly).
+`/plan`, `/plan new`, callback `wp:`. Tests `tests/test_r17b_trainer.py`
+(11). Full suite: 586 passed (test_r61d deselected).
+
 ## R17a — Coach data from Garmin: CODE COMPLETE 2026-12-20
 
 `app/core/fitness.py` (profile from user-settings, training status / loads /

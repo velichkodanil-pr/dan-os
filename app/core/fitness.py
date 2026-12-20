@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 PROFILE_KEY = "fitness_profile"
 INTAKE_KEY = "coach_intake"
-SYNC_EVERY_MIN = 360
+SYNC_EVERY_MIN = 60     # activities feed the after-workout note
 INTAKE_MAX = 40
 NOTE_MAX = 1500
 TOOL_ACTS = 25             # activities in the chat-tool payload

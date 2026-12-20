@@ -353,6 +353,13 @@ async def run_health() -> None:
         await send_html(bot_instance, owner, text, disable_notification=True)
     await health.tick(owner, _card)
 
+    from app.core import trainer               # R17b: workout notes + Sunday plan
+
+    async def _coach(text: str, token: str | None) -> None:
+        await send_html(bot_instance, owner, text, disable_notification=token is None,
+                        reply_markup=_wp_kb(token) if token else None)
+    await trainer.tick(owner, _coach)
+
 
 async def notify_power(text: str, loud: bool = False) -> None:
     """R12: push to the power dashboard chat (Ajax events and the like)."""
@@ -576,7 +583,7 @@ async def cmd_garmin(message: Message) -> None:
     lines.append(f"📚 Ночей у базі: {n}" + (f" ({first:%d.%m.%Y} – {last:%d.%m.%Y})" if n else ""))
     if not st.get("backfill_done"):
         lines.append(f"⏳ Історія довантажується (до {settings.garmin_backfill_days} днів)")
-    lines.append("Команди: /garmin sync · /health · /health 7 | 90 · /coach")
+    lines.append("Команди: /garmin sync · /health · /health 7 | 90 · /coach · /plan")
     await send_html(bot_instance, message.chat.id, "\n".join(lines))
 
 
@@ -639,6 +646,56 @@ async def cmd_coach(message: Message) -> None:
                 return
         text = await fitness.coach_report(db, message.from_user.id)
     await send_html(bot_instance, message.chat.id, text)
+
+
+def _wp_kb(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ У годинник", callback_data=f"wp:ok:{token}"),
+        InlineKeyboardButton(text="❌ Ні", callback_data="wp:no"),
+    ]])
+
+
+@router.message(Command("plan"))
+async def cmd_plan(message: Message) -> None:
+    """R17b: the week's training plan. /plan — current; /plan new — draft
+    (this week's remaining days; on Sunday — next week) → ✅ to the watch."""
+    if not _is_owner(message):
+        return
+    from app.core import garmin, trainer
+    args = (message.text or "").split()[1:]
+    async with database.session() as db:
+        if args and args[0] in ("new", "нов", "новий"):
+            await message.answer("🧠 Складаю план — до хвилини…")
+            today = garmin.today_local()
+            res = await trainer.preview(db, message.from_user.id,
+                                        trainer.week_start_for(today), today)
+            await send_html(bot_instance, message.chat.id, res["text"],
+                            reply_markup=_wp_kb(res["token"]) if res.get("token") else None)
+            return
+        plan = await trainer.current_plan(db)
+    if not plan:
+        await message.answer("Плану ще немає. /plan new — складу зараз; щонеділі ввечері "
+                             "приходить план на наступний тиждень.")
+        return
+    await send_html(bot_instance, message.chat.id, trainer.plan_text(plan))
+
+
+async def _wp_callback(cb: CallbackQuery, parts: list[str]) -> None:
+    from app.core import garmin, trainer
+    await cb.answer()
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    if len(parts) > 2 and parts[1] == "ok":
+        async with database.session() as db:
+            try:
+                text = await trainer.apply(db, cb.from_user.id, parts[2])
+            except garmin.GarminUnavailable as e:
+                text = f"Garmin не пускає ({str(e)[:40]}) — план не залив. /garmin"
+        await cb.message.answer(text)
+        return
+    await cb.message.answer("Добре, у Garmin нічого не ставив. /plan new — інший варіант.")
 
 
 @router.message(Command("coach_note"))
@@ -2778,6 +2835,9 @@ async def on_callback(cb: CallbackQuery) -> None:
         return
     if action == "sc":  # R14 smart charging — token, not a UUID
         await _sc_callback(cb, parts)
+        return
+    if action == "wp":  # R17b workout plan — token, not a UUID
+        await _wp_callback(cb, parts)
         return
     if action == "at":  # R16 attention bus — event id, not a UUID
         await _at_callback(cb, parts)

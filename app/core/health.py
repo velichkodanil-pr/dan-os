@@ -320,7 +320,10 @@ async def morning_card(db, user_id: int, today: date | None = None) -> str | Non
         load = await meetings_today(db, user_id)
     except Exception:
         load = None
-    return card_text(row, base, load, yesterday)
+    text = card_text(row, base, load, yesterday)
+    from app.core import trainer               # R17b: the day's training verdict
+    line = await trainer.morning_line(db, user_id, today, row, base)
+    return text + ("\n\n" + line if line else "")
 
 
 # ---------- analytics ----------

@@ -62,6 +62,9 @@ _RULES: dict[str, tuple[str, bool, bool]] = {
     # R13.4: the phases Google Sheet — created after preview + button; that
     # one approval covers keeping THAT bot-created file in sync (drive.file).
     "phases.sheet": ("L3", True, True),
+    # R17b: the week's workouts into the owner's OWN Garmin Connect calendar —
+    # plan preview + ✅; nothing is deleted or sent to anyone.
+    "workout.schedule": ("L3", True, True),
     "email.send": ("L4", False, True),
     "crm.write": ("L4", False, True),
     "post.publish": ("L4", False, True),
