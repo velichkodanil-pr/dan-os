@@ -222,6 +222,26 @@ async def widget_power() -> JSONResponse:
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/watch/face")
+async def watch_face_data(authorization: str = Header(default="")) -> JSONResponse:
+    """R18: numbers for the owner's fenix 7 watch face. The watch's own key
+    (Bearer), paired with `/watch <code>`; an unpaired key gets 200 with only
+    the code to show (Connect IQ drops the body of a non-200 answer), a
+    malformed one 401. What the payload may contain is pinned in app.core.watch_face."""
+    from app.core import watch_face
+    key = watch_face.key_from_header(authorization)
+    async with database.session() as db:
+        if not await watch_face.check_key(db, key):
+            code = await watch_face.pairing_code(db, key)
+            await db.commit()
+            if not code:
+                raise HTTPException(status_code=401, detail="unauthorized")
+            return JSONResponse({"v": watch_face.SCHEMA, "pair": code},
+                                headers={"Cache-Control": "no-store"})
+        data = await watch_face.snapshot(db, settings.owner_telegram_id)
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
 class ActRequest(BaseModel):
     action: str
     id: str = ""

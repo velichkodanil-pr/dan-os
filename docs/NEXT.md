@@ -1,6 +1,21 @@
 # NEXT — the one authorized round
 
-## Round 17c — Doctor (CURRENT)
+## Round 18 — fenix 7 watch face (CURRENT)
+
+1. Railway logs after deploy: no `watch_face:` errors; `GET /watch/face`
+   without a key → 401.
+2. Download `DanOS.prg` from the GitHub release `watchface-build`, connect the
+   fenix 7 by USB, copy it to `GARMIN/APPS/`, unplug; choose the face
+   «DAN.OS» (hold UP → Watch Face).
+3. Within ~5 min the bottom of the face shows «КОД 123456» → send
+   `/watch 123456` to the bot → «✅ Годинник підключено».
+4. Within ~5–15 min: the ring takes the verdict colour (once last night has
+   synced), ЗАЯВКИ shows today's sales with «+N» against a week ago, BB is
+   live, the bottom line shows the time of the data.
+5. «НЕМА ТЕЛЕФОНУ» at the bottom = no Bluetooth to the phone / Garmin Connect
+   closed; the ring turns grey after 2 h without data.
+
+## Round 17c — Doctor
 
 1. `/doctor` → signals now, last labs, the screening list with 🔴 / 🟢.
 2. Send a lab PDF (or a photo of the form) with the caption `/lab` →

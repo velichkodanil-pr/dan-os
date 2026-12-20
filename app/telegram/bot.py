@@ -3,6 +3,7 @@
 Round 1: text/voice note -> preview card (✅/✏️/❌) -> task -> Today -> reminder.
 Non-owners get silence everywhere.
 """
+import asyncio
 import logging
 import re
 import uuid
@@ -611,6 +612,41 @@ async def cmd_garmin_code(message: Message) -> None:
         message.chat.id, "✅ Garmin підключено. Перші дані — за кілька хвилин."
         if ok else "Код не підійшов або прострочився. Наступна спроба входу — "
                    "автоматично за годину, або /garmin sync.")
+
+
+@router.message(Command("watch"))
+async def cmd_watch(message: Message) -> None:
+    """R18: pair the fenix 7 watch face — `/watch 123456` with the code the
+    face shows; `/watch off` cuts it off; `/watch` alone says the state."""
+    if not _is_owner(message):
+        return
+    from app.core import audit as audit_mod, watch_face
+    args = (message.text or "").split()[1:]
+    async with database.session() as db:
+        if args and args[0].lower() in ("off", "стоп"):
+            had = await watch_face.revoke_key(db)
+            await audit_mod.audit(db, actor="owner", action="watch.key.revoke",
+                                  resource_type="watch_face")
+            await db.commit()
+            await message.answer("🔒 Годинник відключено — циферблат більше не "
+                                 "отримує даних." if had else "Годинник і так не підключений.")
+            return
+        if args and args[0].isdigit():
+            ok = await watch_face.confirm_pairing(db, args[0])
+            if ok:
+                await audit_mod.audit(db, actor="owner", action="watch.key.pair",
+                                      resource_type="watch_face")
+            await db.commit()
+            await message.answer(
+                "✅ Годинник підключено. Дані на циферблаті — за 5–15 хв."
+                if ok else "Такого коду немає або він прострочився (30 хв). "
+                           "Глянь новий код на циферблаті.")
+            return
+        when = await watch_face.paired_at(db)
+    await message.answer(
+        ("⌚ Циферблат підключено." if when else "⌚ Циферблат ще не підключено.")
+        + "\nПідключити: на циферблаті DAN.OS внизу код з 6 цифр → /watch 123456."
+        "\nВідключити: /watch off")
 
 
 @router.message(Command("health"))
@@ -2809,6 +2845,7 @@ _COMMAND_HELP = (
     "/drive_all · /kb_security_scan · /kb_quarantine\n"
     "<b>Пошта й календар:</b> /reply · /accounts · /connect_google\n"
     "<b>Бізнес:</b> /travelon · /bookings · /order · /travelon_sync\n"
+    "<b>Годинник:</b> /watch [код | off] — циферблат fenix\n"
     "<b>Інше:</b> /app · /voice · /start"
 )
 # Names people reach for that are HTTP endpoints of the service, not commands

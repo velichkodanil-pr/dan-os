@@ -1,0 +1,74 @@
+# R18: build the fenix 7 watch face (watchface/) into DanOS.prg for side-loading.
+# The Connect IQ SDK and device files come from the community image
+# ghcr.io/matco/connectiq-tester (SDK 9.3.0). Each build signs with a fresh
+# throw-away developer key: side-loaded apps do not need a stable one.
+# Result: release "watchface-build" with DanOS.prg, a simulator screenshot and
+# the compiler log as the release text.
+name: watchface
+
+on:
+  push:
+    paths: ["watchface/**", ".github/workflows/watchface.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/matco/connectiq-tester:v2.11.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        id: build
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p dist
+          openssl genrsa -out /tmp/key.pem 4096 2>/dev/null
+          openssl pkcs8 -topk8 -inform PEM -outform DER -in /tmp/key.pem -out /tmp/key.der -nocrypt
+          {
+            echo "commit ${GITHUB_SHA::7} · $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo '```'
+            monkeyc -d fenix7 -f watchface/monkey.jungle -o dist/DanOS.prg -y /tmp/key.der -r -w 2>&1
+            rc=$?
+            echo '```'
+            exit $rc
+          } | tee build.log
+
+      - name: Simulator screenshot
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          HOME: /root          # the device and font files live under /root/.Garmin
+        run: |
+          apt-get update -qq && apt-get install -y -qq imagemagick >/dev/null
+          sed -i 's/const SAMPLE = false;/const SAMPLE = true;/' watchface/source/DanOsApp.mc
+          monkeyc -d fenix7 -f watchface/monkey.jungle -o /tmp/sample.prg -y /tmp/key.der -w
+          Xvfb :99 -screen 0 1280x1024x24 & sleep 2
+          export DISPLAY=:99
+          (simulator > /tmp/sim.log 2>&1 &) ; sleep 15
+          (monkeydo /tmp/sample.prg fenix7 > /tmp/monkeydo.log 2>&1 &) ; sleep 25
+          import -window root dist/simulator.png
+          tail -20 /tmp/monkeydo.log >> build.log || true
+
+      - name: Publish
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: watchface-build
+          name: DAN.OS watch face (latest build)
+          prerelease: true
+          body_path: build.log
+          files: |
+            dist/DanOS.prg
+            dist/simulator.png
+          fail_on_unmatched_files: false
+
+      - name: Fail if the build failed
+        if: steps.build.outcome != 'success'
+        run: exit 1

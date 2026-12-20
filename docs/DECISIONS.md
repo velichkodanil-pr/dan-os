@@ -2,6 +2,29 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-20 — R18 fenix 7 watch face
+
+- Owner ask (20.12, «давай зараз»): his own watch face with the day's
+  verdict, Body Battery and Travelon sales. Time zone untouched: he is back in
+  Turkey on 22.12, the Kyiv-time schedule stays.
+- `GET /watch/face` is the one deliberate cross-domain read: two separate
+  deterministic queries (personal verdict, travelon sales count) side by
+  side, owner-only, numbers only, no model, no writes. No order numbers,
+  agencies, hotels, countries or health reasons ever go to the watch.
+- Auth is the watch's own random key paired by a 6-digit code typed by the
+  owner in the bot — not a key shown in Telegram (settings of a side-loaded
+  app cannot be edited in Garmin Connect, and a secret must not pass through
+  chat). Only the SHA-256 is stored; ≤ 5 pending codes, 30 min each. An
+  unpaired key gets HTTP 200 with only `{"pair": code}` because Connect IQ
+  drops the body of a non-200 answer.
+- Live Body Battery is read on the watch (SensorHistory), the server sends
+  only the morning value.
+- Build in GitHub Actions with the community image
+  `ghcr.io/matco/connectiq-tester` (SDK 9.3.0 + device files): the cloud
+  sandbox cannot reach developer.garmin.com. A throw-away developer key per
+  build; side-loading does not need a stable one. Store publishing is not
+  planned.
+
 ## 2026-12-20 — R17c Doctor
 
 - Signals are rules over the owner's own baselines, not a model; P1 only for

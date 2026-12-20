@@ -13,6 +13,24 @@ and NEXT._
 
 
 
+## R18 — fenix 7 watch face (Connect IQ): CODE COMPLETE 2026-12-20
+
+`watchface/` (Monkey C, product `fenix7`, API ≥ 3.3): time and date, the
+day's verdict as the colour of the outer ring + a word (МОЖНА / ЛЕГКО /
+ПАУЗА, grey when unknown or older than 2 h), live Body Battery from the
+watch's own sensor history + this morning's value, Travelon sales today so
+far with the change against the same time a week ago and ≈ EUR, the time of
+the data and the watch battery. A background service fetches
+`GET /watch/face` through the phone every 15 min (5 min while pairing).
+Pairing: the watch makes its own random key; the server answers an unknown
+key with a 6-digit code the face shows; `/watch 123456` in the bot makes that
+key the only one (`/watch off` revokes). Server: `app/core/watch_face.py`
+(numbers only, verdict cached 5 min, sales 10 min), route in
+`app/webapp/routes.py`, `trainer.day_verdict` shared with the morning card.
+Build: GitHub Actions `.github/workflows/watchface.yml` → release
+`watchface-build` with `DanOS.prg` + a simulator screenshot (checked: renders
+Cyrillic and € on the fenix 7 fonts). Tests `tests/test_r18_watch_face.py` (5).
+
 ## R17c — Doctor: early warnings, labs, screening, month in review: CODE COMPLETE 2026-12-20
 
 `app/core/doctor.py`: rule-based signals once a day after the night lands
