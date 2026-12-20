@@ -130,9 +130,13 @@ TOOL_DEFS = [
                     "оцінка, фази, відбій/підйом), HRV і його коридор, пульс спокою, "
                     "Body Battery, стрес, кроки, Training Readiness по днях, плюс "
                     "навантаження дня (зустрічі, хвилини в календарі, заявки, "
-                    "сповіщення). Використовуй на «як я спав», «який у мене стрес», "
-                    "«чи відновився я», «як сон залежить від зустрічей». days — "
-                    "скільки останніх днів (1–90, за замовчуванням 7).",
+                    "сповіщення); профіль атлета (вік, зріст, вага, VO2max, ПАНО), "
+                    "статус тренованості й навантаження (ACWR), тренування з "
+                    "пульсом і зонами, відповіді Данила тренеру (ціль, здоров'я). "
+                    "Використовуй на «як я спав», «який у мене стрес», «чи "
+                    "відновився я», «як я тренувався», «що робити сьогодні», "
+                    "«як сон залежить від зустрічей». days — скільки останніх днів "
+                    "(1–90, за замовчуванням 7).",
      "input_schema": {"type": "object", "properties": {
          "days": {"type": "integer"}}, "required": []}},
 ]
@@ -467,13 +471,35 @@ async def _t_health_garmin(db, user_id, domain, args):
             "hrv_night", "hrv_low", "hrv_high", "hrv_status", "readiness",
             "readiness_level", "rhr", "bb_wake", "bb_high", "bb_low", "stress_avg",
             "stress_high_min", "steps", "load_meetings", "load_meeting_min",
-            "load_bookings", "load_alerts")
+            "load_bookings", "load_alerts", "weight_kg", "vo2max", "load_acute",
+            "load_chronic", "train_status")
     span = await health.rows_between(db, user_id, today - timedelta(days=60), today)
-    return {"note": "sleep/HRV/readiness of a day = the night that ended that morning; "
-                    "bed_min/wake_min = local minutes of day",
-            "days": [{"day": r.day.isoformat(), **{c: getattr(r, c) for c in cols}}
-                     for r in rows],
-            "patterns": [health.finding_line(f) for f in health.findings(span)[:5]]}
+    from app.core import fitness
+    out = {"note": "sleep/HRV/readiness of a day = the night that ended that morning; "
+                   "bed_min/wake_min = local minutes of day. Not a doctor: say "
+                   "plainly when something needs one.",
+           "days": [{"day": r.day.isoformat(),
+                     **{c: v for c in cols if (v := getattr(r, c)) not in (None, "")}}
+                    for r in rows],
+           "patterns": [health.finding_line(f) for f in health.findings(span)[:5]],
+           "fitness": await fitness.for_tool(db, user_id, days)}
+    return _fit_health(out, _PAYLOAD_LIMITS["health_garmin"] - 300)
+
+
+def _fit_health(out: dict, budget: int) -> dict:
+    """Keep the nested health payload under budget instead of losing it all:
+    oldest days go first, then older activities, then older owner notes."""
+    def size():
+        return len(json.dumps(out, ensure_ascii=False, default=str))
+    f = out.get("fitness") or {}
+    while size() > budget and len(out["days"]) > 7:
+        out["days"] = out["days"][1:]
+        out["days_trimmed"] = True
+    while size() > budget and len(f.get("activities") or []) > 5:
+        f["activities"] = f["activities"][1:]
+    while size() > budget and f.get("owner_notes"):
+        f["owner_notes"] = f["owner_notes"][1:]
+    return out
 
 
 _EXECUTORS = {"home_power": _t_home_power,
@@ -508,7 +534,7 @@ _WITHHELD = {"withheld": True, "reason": "secret_detected",
 # the envelope a valid object no matter what. A policy document legitimately
 # needs a bigger budget than a task list, hence the per-tool override.
 _PAYLOAD_DEFAULT = 8000
-_PAYLOAD_LIMITS = {"travelon_document": 24000}
+_PAYLOAD_LIMITS = {"travelon_document": 24000, "health_garmin": 24000}
 
 
 def _payload(result, limit: int) -> str:

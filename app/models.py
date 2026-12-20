@@ -611,8 +611,46 @@ class HealthDaily(Base):
     load_msgs: Mapped[int | None] = mapped_column(Integer, nullable=True)
     load_late_msgs: Mapped[int | None] = mapped_column(Integer, nullable=True)
     load_alerts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # R17a: fitness of the day (Garmin training status / body composition)
+    weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    vo2max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    load_acute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_chronic: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    train_status: Mapped[str] = mapped_column(String(32), default="")
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     load_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FitnessActivity(Base):
+    """R17a: one Garmin activity (run, ride, strength, walk …) — numbers only.
+
+    Personal domain. The activity's own NAME is the owner's free text and is
+    not stored; `sport` is Garmin's type key. `garmin_id` makes every sync
+    idempotent. `day` is the local start date."""
+    __tablename__ = "fitness_activities"
+    __table_args__ = (
+        UniqueConstraint("user_id", "garmin_id", name="uq_fitness_activities_user_gid"),
+        Index("ix_fitness_activities_user_day", "user_id", "day"),
+        _domain_check("ck_fitness_activities_domain"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger)
+    domain: Mapped[str] = mapped_column(String(32), default="personal")
+    garmin_id: Mapped[int] = mapped_column(BigInteger)
+    day: Mapped[date] = mapped_column(Date)
+    start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sport: Mapped[str] = mapped_column(String(48), default="")
+    duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    distance_m: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    avg_hr: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_hr: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    calories: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    aerobic_te: Mapped[float | None] = mapped_column(Float, nullable=True)
+    anaerobic_te: Mapped[float | None] = mapped_column(Float, nullable=True)
+    train_load: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    elev_gain_m: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    zone_sec: Mapped[list | None] = mapped_column(JSONB, nullable=True)   # [z1..z5]
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AttentionEvent(Base):

@@ -610,6 +610,8 @@ async def tick(user_id: int, send_card, now_utc: datetime | None = None) -> None
             await fill_workload(db, user_id, sorted(set(days + back)))
         except Exception:
             logger.exception("health: workload fill failed")
+        from app.core import fitness          # R17a: profile, activities, loads
+        await fitness.maybe_sync(db, user_id, now)
         await _maybe_card(db, user_id, st, today, local, send_card)
 
 

@@ -576,7 +576,7 @@ async def cmd_garmin(message: Message) -> None:
     lines.append(f"📚 Ночей у базі: {n}" + (f" ({first:%d.%m.%Y} – {last:%d.%m.%Y})" if n else ""))
     if not st.get("backfill_done"):
         lines.append(f"⏳ Історія довантажується (до {settings.garmin_backfill_days} днів)")
-    lines.append("Команди: /garmin sync · /health · /health 7 | 90")
+    lines.append("Команди: /garmin sync · /health · /health 7 | 90 · /coach")
     await send_html(bot_instance, message.chat.id, "\n".join(lines))
 
 
@@ -617,6 +617,44 @@ async def cmd_health(message: Message) -> None:
         else:
             text = await health.report_text(db, message.from_user.id, days)
     await send_html(bot_instance, message.chat.id, text)
+
+
+@router.message(Command("coach"))
+async def cmd_coach(message: Message) -> None:
+    """R17a: what Garmin says about the owner as an athlete + what it can't."""
+    if not _is_owner(message):
+        return
+    from app.core import fitness, garmin
+    args = (message.text or "").split()[1:]
+    async with database.session() as db:
+        if args and args[0] == "sync":
+            try:
+                await fitness.sync(db, message.from_user.id)
+            except garmin.GarminUnavailable as e:
+                import html as _html
+                await message.answer(f"Garmin не пускає ({_html.escape(str(e))[:40]}). /garmin")
+                return
+            except Exception as e:
+                await message.answer(f"Синхронізація не вдалась ({type(e).__name__}).")
+                return
+        text = await fitness.coach_report(db, message.from_user.id)
+    await send_html(bot_instance, message.chat.id, text)
+
+
+@router.message(Command("coach_note"))
+async def cmd_coach_note(message: Message) -> None:
+    """R17a: the owner's answers to the coach (goal, health, labs, time)."""
+    if not _is_owner(message):
+        return
+    from app.core import fitness
+    text = (message.text or "").partition(" ")[2]
+    async with database.session() as db:
+        res = await fitness.add_intake(db, message.from_user.id, text)
+    await message.answer({
+        "ok": "📝 Записав у картку тренера. Ще щось — /coach_note …, усе разом — /coach",
+        "empty": "Напиши відповідь після команди: /coach_note ціль — напівмарафон у травні",
+        "blocked": "Не записав: схоже на секрет (ключ, токен, пароль). Перефразуй без нього.",
+    }[res])
 
 
 @router.message(Command("power_here"))
