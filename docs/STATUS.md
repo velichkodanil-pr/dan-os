@@ -13,6 +13,21 @@ and NEXT._
 
 
 
+## R17c — Doctor: early warnings, labs, screening, month in review: CODE COMPLETE 2026-12-20
+
+`app/core/doctor.py`: rule-based signals once a day after the night lands
+(RHR +10 → P1 `health.alert`; RHR ≥ +5 two days with HRV below corridor,
+sleep < 6 h 5 of 7, HRV below corridor 4 of 7, 28-day RHR trend +5 → P2
+`health.flag`; night SpO2 < 92 % / min < 85 % on 3 of 7 nights → P1);
+labs from a PDF / photo with «/lab» or «аналіз» → model extraction (text, or
+the PDF / image itself) → `lab_results` (never the knowledge base), reply
+with out-of-range values + previous value + a plain reading; screening
+calendar by age / sex (done from lab names or `/checkup`); month in review on
+the 1st after 10:00. Garmin day sync now reads night SpO2 (health_daily
+spo2_avg / spo2_low). `/doctor`, `/checkup`, `/lab`; chat tool block
+`doctor`. Migration `a9b0c1d2e3f4`. Tests `tests/test_r17c_doctor.py` (14).
+Full suite with R17a–c: 604 passed (test_r61d deselected).
+
 ## R17b — Trainer: day verdict, weekly plan, workouts on the watch: CODE COMPLETE 2026-12-20
 
 `app/core/trainer.py`: rule-based day verdict (readiness, HRV corridor, RHR vs
@@ -24,7 +39,8 @@ volume ≤ +15 % + 30 min over the 28-day weekly average); preview + ✅ (policy
 `workout.schedule`, L3) → Garmin upload_workout + schedule_workout, audited;
 silent after-workout note per new activity (activities now synced hourly).
 `/plan`, `/plan new`, callback `wp:`. Tests `tests/test_r17b_trainer.py`
-(11). Full suite: 586 passed (test_r61d deselected).
+(15, incl. the review fixes: zones with gaps, cap on real steps, atomic
+approval, Sunday retry).
 
 ## R17a — Coach data from Garmin: CODE COMPLETE 2026-12-20
 

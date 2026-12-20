@@ -2,6 +2,23 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-20 — R17c Doctor
+
+- Signals are rules over the owner's own baselines, not a model; P1 only for
+  RHR +10 in a day and repeated low night SpO2, everything else P2. Each
+  message says what to do and when a doctor is needed; nothing diagnoses.
+- Lab reports are medical data: they bypass ingest (never chunks,
+  embeddings, wiki or another domain) and live only in `lab_results`,
+  personal. The model sees the report once to extract values; the reference
+  range, not the model, decides L / H. A future or pre-1990 date falls back
+  to today. A re-sent report updates in place (taken_on + name).
+- Screening defaults (adult, editable later): blood count, biochemistry,
+  vitamin D, ferritin yearly; lipids 20+, glucose 30+ yearly; TSH 30+ every
+  2 y; ECG 35+ yearly; dentist 6 mo; eyes 2 y; skin yearly; colon 45+ every
+  10 y; PSA talk (men) 50+ every 2 y.
+- SpO2 needs Pulse Ox during sleep on the watch (more battery); without it
+  the columns stay empty and no SpO2 signal is raised.
+
 ## 2026-12-20 — R17b Trainer
 
 - Owner chose «Так, усі три етапи» (20.12) on the design.

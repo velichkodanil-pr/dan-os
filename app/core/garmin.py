@@ -80,7 +80,7 @@ def _local_minute(ts_ms) -> int | None:
 
 
 def parse_day(summary: dict | None, sleep: dict | None, hrv: dict | None,
-              readiness) -> dict:
+              readiness, spo2: dict | None = None) -> dict:
     """Garmin answers for one date → HealthDaily fields (missing → None)."""
     s = summary or {}
     dto = (sleep or {}).get("dailySleepDTO") or {}
@@ -123,7 +123,15 @@ def parse_day(summary: dict | None, sleep: dict | None, hrv: dict | None,
         "stress_high_min": stress_high // 60 if stress_high is not None else None,
         "steps": _int(s.get("totalSteps")),
         "intensity_min": intensity if s else None,
+        # R17c: night SpO2 (fenix Pulse Ox during sleep must be on)
+        "spo2_avg": _pos_pct((spo2 or {}).get("avgSleepSpO2") or (spo2 or {}).get("averageSpO2")),
+        "spo2_low": _pos_pct((spo2 or {}).get("lowestSpO2")),
     }
+
+
+def _pos_pct(v) -> int | None:
+    n = _int(v)
+    return n if n is not None and 50 <= n <= 100 else None
 
 
 def has_night(row) -> bool:
@@ -261,7 +269,8 @@ def forget_client() -> None:
 def _fetch_day_blocking(g, d: str) -> dict:
     out = {}
     for name, fn in (("summary", g.get_user_summary), ("sleep", g.get_sleep_data),
-                     ("hrv", g.get_hrv_data), ("readiness", g.get_training_readiness)):
+                     ("hrv", g.get_hrv_data), ("readiness", g.get_training_readiness),
+                     ("spo2", g.get_spo2_data)):
         try:
             out[name] = fn(d)
         except Exception as e:     # one missing metric must not lose the day
@@ -275,7 +284,7 @@ def _fetch_day_blocking(g, d: str) -> dict:
 async def fetch_day(g, d: date) -> dict:
     raw = await asyncio.to_thread(_fetch_day_blocking, g, d.isoformat())
     return parse_day(raw.get("summary"), raw.get("sleep"), raw.get("hrv"),
-                     raw.get("readiness"))
+                     raw.get("readiness"), raw.get("spo2"))
 
 
 async def upsert(db, user_id: int, d: date, fields: dict):

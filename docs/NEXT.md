@@ -1,6 +1,18 @@
 # NEXT — the one authorized round
 
-## Round 17b — Trainer (CURRENT)
+## Round 17c — Doctor (CURRENT)
+
+1. `/doctor` → signals now, last labs, the screening list with 🔴 / 🟢.
+2. Send a lab PDF (or a photo of the form) with the caption `/lab` →
+   «🧪 Аналізи від …» with out-of-range values and a plain reading; it is NOT
+   added to the knowledge base. `/doctor` then shows it, blood work turns 🟢.
+3. `/checkup dentist 2026-11-15` → «✅ Записав».
+4. fenix 7: Settings → Health & Wellness → Pulse Ox → During Sleep, so night
+   SpO2 lands (`/health` days carry spo2 in the chat tool).
+5. 1 January after 10:00: «📈 Місяць: грудень 2026».
+6. Logs: no `doctor: tick failed`; `doctor: lab report stored (N values)`.
+
+## Round 17b — Trainer
 
 1. `/plan new` → this week's remaining sessions (on Sunday: next week) with
    zones and why; ✅ → «поставив N тренувань»; Garmin Connect calendar shows

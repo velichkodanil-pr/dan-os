@@ -437,7 +437,8 @@ def _parse_json(text: str | None) -> dict | None:
     return v if isinstance(v, dict) else None
 
 
-async def _call_model(system: str, user: str, max_tokens: int = 2500) -> str | None:
+async def _call_model(system: str, user, max_tokens: int = 2500) -> str | None:
+    """`user` is a string or a list of content blocks (text / image / document)."""
     if settings.chat_model in ("", "mock") or not settings.anthropic_api_key:
         return None
     from app.core import provider_health

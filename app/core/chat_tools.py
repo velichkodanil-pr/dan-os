@@ -132,7 +132,8 @@ TOOL_DEFS = [
                     "навантаження дня (зустрічі, хвилини в календарі, заявки, "
                     "сповіщення); профіль атлета (вік, зріст, вага, VO2max, ПАНО), "
                     "статус тренованості й навантаження (ACWR), тренування з "
-                    "пульсом і зонами, відповіді Данила тренеру (ціль, здоров'я). "
+                    "пульсом і зонами, відповіді Данила тренеру (ціль, здоров'я), "
+                    "медкартка (сигнали, останні аналізи, яка профілактика пора). "
                     "Використовуй на «як я спав», «який у мене стрес», «чи "
                     "відновився я», «як я тренувався», «що робити сьогодні», "
                     "«як сон залежить від зустрічей». days — скільки останніх днів "
@@ -472,7 +473,7 @@ async def _t_health_garmin(db, user_id, domain, args):
             "readiness_level", "rhr", "bb_wake", "bb_high", "bb_low", "stress_avg",
             "stress_high_min", "steps", "load_meetings", "load_meeting_min",
             "load_bookings", "load_alerts", "weight_kg", "vo2max", "load_acute",
-            "load_chronic", "train_status")
+            "load_chronic", "train_status", "spo2_avg", "spo2_low")
     span = await health.rows_between(db, user_id, today - timedelta(days=60), today)
     from app.core import fitness
     out = {"note": "sleep/HRV/readiness of a day = the night that ended that morning; "
@@ -483,6 +484,8 @@ async def _t_health_garmin(db, user_id, domain, args):
                     for r in rows],
            "patterns": [health.finding_line(f) for f in health.findings(span)[:5]],
            "fitness": await fitness.for_tool(db, user_id, days)}
+    from app.core import doctor
+    out["doctor"] = await doctor.for_tool(db, user_id)
     return _fit_health(out, _PAYLOAD_LIMITS["health_garmin"] - 300)
 
 
@@ -497,6 +500,9 @@ def _fit_health(out: dict, budget: int) -> dict:
         out["days_trimmed"] = True
     while size() > budget and len(f.get("activities") or []) > 5:
         f["activities"] = f["activities"][1:]
+    d = out.get("doctor") or {}
+    while size() > budget and len(d.get("labs") or []) > 10:
+        d["labs"] = d["labs"][:-5]
     while size() > budget and f.get("owner_notes"):
         f["owner_notes"] = f["owner_notes"][1:]
     return out
