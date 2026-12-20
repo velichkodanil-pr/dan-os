@@ -467,7 +467,9 @@ async def _t_health_garmin(db, user_id, domain, args):
     today = garmin.today_local()
     rows = await health.rows_between(db, user_id, today - timedelta(days=days - 1), today)
     if not rows:
-        return {"note": "Даних Garmin немає (не підключено або ще не синхронізовано). /garmin"}
+        from app.core import doctor
+        return {"note": "Даних Garmin немає (не підключено або ще не синхронізовано). /garmin",
+                "doctor": await doctor.for_tool(db, user_id)}
     cols = ("sleep_sec", "sleep_score", "deep_sec", "rem_sec", "bed_min", "wake_min",
             "hrv_night", "hrv_low", "hrv_high", "hrv_status", "readiness",
             "readiness_level", "rhr", "bb_wake", "bb_high", "bb_low", "stress_avg",

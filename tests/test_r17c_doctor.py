@@ -195,3 +195,54 @@ def test_parse_day_spo2():
     assert d["spo2_avg"] == 94 and d["spo2_low"] == 86
     assert garmin.parse_day(None, None, None, None, {"averageSpO2": 0})["spo2_avg"] is None
     _ = health
+
+
+def test_flags_review_fixes():
+    # SpO2: low nights must fall inside the last 7 calendar days, not the last 7 rows
+    rows = [SimpleNamespace(day=TODAY - timedelta(days=d), rhr=52, hrv_night=52, hrv_low=44,
+                            hrv_status="BALANCED", sleep_sec=27000, spo2_avg=90, spo2_low=82)
+            for d in (30, 20, 0)]
+    assert not any(x.key == "spo2" for x in doctor.flags(rows, TODAY))
+    # RHR baseline needs 10 real measurements, not 10 rows
+    rows = _rows(rhr=63)
+    for r in rows[:-1]:
+        r.rhr = None
+    rows[5].rhr = 50
+    assert not any(x.key == "rhr_jump" for x in doctor.flags(rows, TODAY))
+
+
+def test_hba1c_is_not_a_blood_count():
+    labs = [SimpleNamespace(name="Глікований гемоглобін (HbA1c)", taken_on=date(2026, 12, 1))]
+    done = doctor.lab_screen_dates(labs)
+    assert "glucose" in done and "blood" not in done
+
+
+def test_split_message_respects_telegram_limit():
+    text = "\n".join(f"⬆️ Показник {i}: " + "x" * 90 for i in range(100))
+    parts = doctor.split_message(text)
+    assert len(parts) > 1 and all(len(p) <= 3800 for p in parts)
+    assert "\n".join(parts) == text
+    assert doctor.split_message("short") == ["short"]
+
+
+async def test_tool_returns_doctor_without_garmin_rows(db, monkeypatch):
+    monkeypatch.setattr(garmin, "today_local", lambda: TODAY)
+    await doctor.mark_checkup(db, "dentist", TODAY)
+    out = json.loads(await chat_tools.run_tool(db, 111, "personal", "health_garmin", {}))
+    assert "note" in out and "screening_due" in out["doctor"]
+
+
+async def test_month_report_retried_after_failed_send(db, monkeypatch):
+    calls = []
+
+    async def flaky(text):
+        calls.append(text)
+        if len(calls) == 1:
+            raise RuntimeError("telegram down")
+    await garmin.upsert(db, 111, date(2026, 12, 5), {"sleep_sec": 27000, "rhr": 52})
+    await db.commit()
+    first = datetime(2027, 1, 1, 10, tzinfo=KYIV).astimezone(timezone.utc)
+    await doctor.tick(111, flaky, now=first)
+    await doctor.tick(111, flaky, now=first + timedelta(minutes=30))
+    await doctor.tick(111, flaky, now=first + timedelta(hours=1))
+    assert len(calls) == 2

@@ -62,8 +62,9 @@ def flags(rows: list, today: date) -> list[Flag]:
     """rows: health_daily up to today (ascending). Pure."""
     by = {r.day: r for r in rows}
     t, y = by.get(today), by.get(today - timedelta(days=1))
-    hist = [r for r in rows if today - timedelta(days=30) <= r.day < today - timedelta(days=1)]
-    base_rhr = _med([r.rhr for r in hist]) if len(hist) >= 10 else None
+    hist = [r.rhr for r in rows
+            if today - timedelta(days=30) <= r.day < today - timedelta(days=1) and r.rhr]
+    base_rhr = _med(hist) if len(hist) >= 10 else None
     out: list[Flag] = []
     if t is None:
         return out
@@ -86,7 +87,8 @@ def flags(rows: list, today: date) -> list[Flag]:
                             "HRV нижче твого коридору. Два-три дні легко, сон 8 год. Якщо "
                             "з'являться симптоми — до лікаря."))
     if t.spo2_avg is not None and (t.spo2_avg < 92 or (t.spo2_low or 100) < 85):
-        low_nights = sum(1 for r in rows[-7:] if r.spo2_avg is not None and (
+        low_nights = sum(1 for r in rows if today - timedelta(days=6) <= r.day <= today
+                         and r.spo2_avg is not None and (
             r.spo2_avg < 92 or (r.spo2_low or 100) < 85))
         if low_nights >= 3:
             out.append(Flag("spo2", 1, "Низький кисень уночі кілька ночей",
@@ -179,11 +181,16 @@ def screening(age: int | None, sex: str, lab_dates: dict[str, date],
     return out
 
 
+_GLYCATED = ("hba1c", "a1c", "глікован", "гликир", "glycat")
+
+
 def lab_screen_dates(labs: list) -> dict[str, date]:
     out: dict[str, date] = {}
     for lab in labs:
         n = (lab.name or "").lower()
         for s in SCREENS:
+            if s.key == "blood" and any(w in n for w in _GLYCATED):
+                continue        # HbA1c is not a blood count
             if s.lab_words and any(w in n for w in s.lab_words):
                 if out.get(s.key) is None or lab.taken_on > out[s.key]:
                     out[s.key] = lab.taken_on
@@ -310,6 +317,27 @@ def lab_reply(taken: date, items: list[dict], summary: str, history: list) -> st
         lines += ["", html.escape(summary)]
     lines += ["", DISCLAIMER, "Усе збережено в медкартці: /doctor"]
     return "\n".join(lines)
+
+
+def split_message(text: str, limit: int = 3800) -> list[str]:
+    """Telegram caps a message at 4096 chars: split on line breaks (a line
+    is never cut inside an HTML tag because each line is closed on its own)."""
+    parts, cur = [], ""
+    for line in text.split("\n"):
+        while len(line) > limit:            # a single huge line: hard cut
+            if cur:
+                parts.append(cur)
+                cur = ""
+            parts.append(line[:limit])
+            line = line[limit:]
+        if cur and len(cur) + 1 + len(line) > limit:
+            parts.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur:
+        parts.append(cur)
+    return parts or [""]
 
 
 async def handle_lab(db, user_id: int, filename: str, data: bytes,
@@ -488,11 +516,11 @@ async def tick(user_id: int, send, now: datetime | None = None) -> None:
                 pprev = (prev - timedelta(days=1)).replace(day=1)
                 cur = await health.rows_between(db, user_id, prev, month - timedelta(days=1))
                 if cur:
-                    st["month_for"] = month.isoformat()
-                    await trainer.save_json(db, STATE_KEY, st)
                     before = await health.rows_between(db, user_id, pprev, prev - timedelta(days=1))
                     a1 = await fitness.activities_between(db, user_id, prev, month - timedelta(days=1))
                     a0 = await fitness.activities_between(db, user_id, pprev, prev - timedelta(days=1))
                     await send(month_report(cur, before, a1, a0, prev))
+                    st["month_for"] = month.isoformat()   # only once delivered
+                    await trainer.save_json(db, STATE_KEY, st)
     except Exception:
         logger.exception("doctor: tick failed")

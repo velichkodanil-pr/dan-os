@@ -1913,7 +1913,8 @@ async def _lab_from_file(message: Message, file_id: str, name: str) -> None:
     except Exception:
         logger.exception("doctor: lab report failed")
         text = "Не вдалося обробити аналізи, спробуй ще раз."
-    await send_html(bot_instance, message.chat.id, text)
+    for part in doctor.split_message(text):
+        await send_html(bot_instance, message.chat.id, part)
 
 
 def _lab_caption(caption) -> bool:
