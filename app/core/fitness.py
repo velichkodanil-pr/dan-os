@@ -185,7 +185,7 @@ def parse_activity(a: dict) -> dict | None:
     if local is None and gmt is None:
         return None
     day = (local or gmt.replace(tzinfo=timezone.utc).astimezone(tz())).date()
-    zones = [_int(a.get(f"hrTimeInZone_{i}")) for i in range(1, 6)]
+    zones = [_int(a.get(f"hrTimeInZone_{i}")) or 0 for i in range(1, 6)]
     return {
         "garmin_id": int(a["activityId"]),
         "day": day,

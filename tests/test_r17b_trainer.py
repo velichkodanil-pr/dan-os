@@ -194,3 +194,50 @@ async def test_tick_notes_new_workouts_once_and_sunday_plan(db, monkeypatch):
     await trainer.tick(111, send, now=at(sun, 19, 40))
     await trainer.tick(111, send, now=at(sun, 20))
     assert len(sent) == 1 and sent[0][1] and "28.12" in sent[0][0]
+
+
+def test_volume_cap_counts_real_steps_and_repeats():
+    out, _ = trainer.validate(trainer.default_plan(MON, None), MON, 60)
+    real = sum(trainer.steps_minutes(s["steps"]) for s in out)
+    assert real <= 60.5
+    assert all(s["minutes"] == round(trainer.steps_minutes(s["steps"])) for s in out)
+    s = trainer.clean_session({"date": "2026-12-22", "minutes": 20, "steps": [
+        {"type": "steady", "minutes": 70, "zone": 2}]}, MON, MON + timedelta(6))
+    assert s["minutes"] == 70                    # what the watch runs, not the claim
+
+
+def test_workout_note_with_missing_zones():
+    a = {"sport": "running", "duration_sec": 1800, "zone_sec": [300, 1500, None, None, None],
+         "aerobic_te": 2.5}
+    text = trainer.workout_note(a, {"kind": "easy", "sport": "running", "minutes": 30})
+    assert "легкі 100%" in text
+
+
+async def test_apply_double_click_uploads_once(db):
+    import asyncio
+    res = await trainer.preview(db, 111, MON, date(2026, 12, 20))
+    g = FakeGarmin()
+    from app import db as database
+    async with database.session() as db2:
+        a, b = await asyncio.gather(trainer.apply(db, 111, res["token"], client=g),
+                                    trainer.apply(db2, 111, res["token"], client=g))
+    assert sorted(["поставив" in a, "поставив" in b]) == [False, True]
+    assert len(g.uploaded) == 4
+
+
+async def test_sunday_plan_retried_after_failed_send(db, monkeypatch):
+    monkeypatch.setattr(garmin, "configured", lambda: True)
+    calls = []
+
+    async def flaky(text, token):
+        calls.append(token)
+        if len(calls) == 1:
+            raise RuntimeError("telegram down")
+
+    def at(h, m=0):
+        return datetime(2026, 12, 27, h, m, tzinfo=KYIV).astimezone(timezone.utc)
+    await trainer.tick(111, flaky, now=at(19, 40))
+    await trainer.tick(111, flaky, now=at(19, 50))     # inside the 30-min back-off
+    await trainer.tick(111, flaky, now=at(20, 15))
+    await trainer.tick(111, flaky, now=at(21, 0))
+    assert len(calls) == 2

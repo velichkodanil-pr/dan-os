@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 PLAN_KEY = "coach_plan"
 STATE_KEY = "coach_state"
 PENDING_TTL_SEC = 3 * 24 * 3600
+_apply_lock = asyncio.Lock()      # token check + consume is one step
 MAX_SESSIONS = 6
 MAX_HARD = 2
 HARD_KINDS = {"tempo", "intervals"}
@@ -186,14 +187,17 @@ def clean_session(s: dict, lo: date, hi: date) -> dict | None:
     if sport == "mobility":
         kind = "mobility"
     steps = _clean_steps(s.get("steps"))
-    minutes = int(_clamp(s.get("minutes") or steps_minutes(steps), 10, 180, 40))
     if not steps:
+        minutes = _clamp(s.get("minutes"), 10, 180, 40)
         steps = [{"type": "steady", "minutes": float(minutes),
                   "zone": 1 if kind == "recovery" else 2
                   if kind in ("easy", "long") else None}]
+    while steps_minutes(steps) > 180 and _shrink(steps, steps_minutes(steps) - 180):
+        pass
+    # the session's minutes are ALWAYS what the watch will run
     return {"date": d.isoformat(), "sport": sport, "kind": kind,
             "title": str(s.get("title") or "").strip()[:60],
-            "minutes": minutes, "steps": steps,
+            "minutes": int(round(steps_minutes(steps))), "steps": steps,
             "why": str(s.get("why") or "").strip()[:160]}
 
 
@@ -217,32 +221,43 @@ def validate(raw_sessions: list, week_start: date, cap_min: int) -> tuple[list[d
         if len(hard_days) >= MAX_HARD or any(abs((d - h).days) <= 1 for h in hard_days):
             s["kind"], s["steps"] = "easy", [{"type": "steady", "minutes": float(
                 min(s["minutes"], 50)), "zone": 2}]
-            s["minutes"] = int(steps_minutes(s["steps"]))
+            s["minutes"] = int(round(steps_minutes(s["steps"])))
             notes.append(f"{DOW_UA[d.weekday()]}: важке → легке (не більше {MAX_HARD} "
                          "важких і не підряд)")
         else:
             hard_days.append(d)
-    total = sum(s["minutes"] for s in out)
-    while out and total > cap_min:
-        longest = max(out, key=lambda s: s["minutes"])
-        cut = min(longest["minutes"] - 20, total - cap_min)
-        if cut <= 0:
+    def total():
+        return sum(steps_minutes(s["steps"]) for s in out)
+    while out and total() > cap_min + 0.5:
+        longest = max(out, key=lambda s: steps_minutes(s["steps"]))
+        if not _shrink(longest["steps"], total() - cap_min):
             out.remove(longest)
-        else:
-            k = (longest["minutes"] - cut) / longest["minutes"]
-            longest["minutes"] -= int(cut)
-            _scale(longest["steps"], k)
-        total = sum(s["minutes"] for s in out)
         notes.append(f"обсяг обмежено до {cap_min // 60} год {cap_min % 60:02d} хв")
+    for s in out:
+        s["minutes"] = int(round(steps_minutes(s["steps"])))
     return out, list(dict.fromkeys(notes))
 
 
-def _scale(steps, k):
+def _shrink(steps: list[dict], need: float) -> bool:
+    """Cut up to `need` minutes from one session's REAL steps: steady / warmup /
+    cooldown first (down to 2 min each, the session to ≥ 20 min), then one
+    repeat of an interval set. False when nothing more can go."""
+    before = steps_minutes(steps)
+    room = max(0.0, before - 20)
+    flex = [s for s in steps if "repeat" not in s and s.get("type") in
+            ("steady", "warmup", "cooldown")]
+    spare = sum(max(0.0, s["minutes"] - 2) for s in flex)
+    cut = min(need, room, spare)
+    if cut >= 0.5:
+        k = cut / spare
+        for s in flex:
+            s["minutes"] = round(s["minutes"] - max(0.0, s["minutes"] - 2) * k, 2)
+        return steps_minutes(steps) < before
     for s in steps:
-        if "repeat" in s:
-            continue                       # keep the interval set, trim the rest
-        if s.get("type") in ("steady", "warmup", "cooldown"):
-            s["minutes"] = round(max(2.0, s["minutes"] * k), 1)
+        if "repeat" in s and s["repeat"] > 1 and before - steps_minutes(s["steps"]) >= 20:
+            s["repeat"] -= 1
+            return True
+    return False
 
 
 def volume_cap(hours_week_28: float | None) -> int:
@@ -549,17 +564,20 @@ async def apply(db, user_id: int, token: str, now: datetime | None = None,
     from app.core.audit import audit
     from app.core.policy import evaluate
     now = now or datetime.now(timezone.utc)
-    st = await load_json(db, PLAN_KEY)
-    pend = st.get("pending") or {}
-    try:
-        age = (now - datetime.fromisoformat(pend.get("created", ""))).total_seconds()
-    except ValueError:
-        age = 1e9
-    if pend.get("token") != token or age > PENDING_TTL_SEC:
-        return "⏱ План застарів — /plan new складе новий."
     dec = evaluate("workout.schedule")
     if not dec.allowed:
         return "Політика не дозволяє ставити тренування в Garmin."
+    async with _apply_lock:          # a double click must not upload twice
+        st = await load_json(db, PLAN_KEY)
+        pend = st.get("pending") or {}
+        try:
+            age = (now - datetime.fromisoformat(pend.get("created", ""))).total_seconds()
+        except ValueError:
+            age = 1e9
+        if pend.get("token") != token or age > PENDING_TTL_SEC:
+            return "⏱ План застарів — /plan new складе новий."
+        st.pop("pending", None)      # consumed BEFORE any external write
+        await save_json(db, PLAN_KEY, st)
     pushed, failed = [], 0
     async with garmin._lock:
         g = client or await garmin.client(db)
@@ -582,7 +600,7 @@ async def apply(db, user_id: int, token: str, now: datetime | None = None,
                 logger.exception("trainer: token save failed")
     plan = {k: v for k, v in pend.items() if k not in ("token", "created")}
     plan["approved_at"] = now.isoformat()
-    st.pop("pending", None)
+    st = await load_json(db, PLAN_KEY)
     st["current"] = plan
     await save_json(db, PLAN_KEY, st)
     await audit(db, actor="owner", action="garmin.workout.schedule", policy_level=dec.level,
@@ -648,14 +666,15 @@ def workout_note(a, planned: dict | None) -> str:
     if g("train_load"):
         parts.append(f"навантаження {g('train_load')}")
     line = " · ".join(parts)
-    z = g("zone_sec")
-    if z and sum(z):
+    z = [int(x or 0) for x in (g("zone_sec") or [])][:5]
+    z += [0] * (5 - len(z))
+    if sum(z):
         tot = sum(z)
         line += (f"\n   зони: легкі {round(100 * (z[0] + z[1]) / tot)}% · "
                  f"важкі {round(100 * (z[3] + z[4]) / tot)}%")
     if planned:
         line += f"\n   План на сьогодні: {session_label(planned)}"
-        if planned.get("kind") in ("easy", "recovery", "long") and z and sum(z) and \
+        if planned.get("kind") in ("easy", "recovery", "long") and sum(z) and \
                 (z[3] + z[4]) / sum(z) > 0.2:
             line += " — вийшло важче, ніж треба: легкі дні тримай у зонах 1–2."
     return line
@@ -691,12 +710,17 @@ async def tick(user_id: int, send, now: datetime | None = None) -> None:
             except ValueError:
                 hh, mm = 19, 30
             ws = week_start_for(today)
+            await save_json(db, STATE_KEY, st)
+            try_at = st.get("plan_try_at")
+            retry_ok = not try_at or (now - datetime.fromisoformat(try_at)) >= timedelta(minutes=30)
             if (local.weekday() == 6 and (local.hour, local.minute) >= (hh, mm)
-                    and st.get("planned_for") != ws.isoformat() and garmin.configured()):
-                st["planned_for"] = ws.isoformat()
+                    and st.get("planned_for") != ws.isoformat() and garmin.configured()
+                    and retry_ok):
+                st["plan_try_at"] = now.isoformat()
                 await save_json(db, STATE_KEY, st)
                 res = await preview(db, user_id, ws, today)
                 await send(res["text"], res["token"])
-            await save_json(db, STATE_KEY, st)
+                st["planned_for"] = ws.isoformat()     # only once it is delivered
+                await save_json(db, STATE_KEY, st)
     except Exception:
         logger.exception("trainer: tick failed")
