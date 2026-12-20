@@ -21,7 +21,7 @@ health_daily columns weight_kg / vo2max / load_acute / load_chronic /
 train_status (migration `f8a9b0c1d2e3`); synced from `health.tick` every 6 h
 after a good wellness sync; `/coach` (+ `/coach sync`), `/coach_note`
 (app_state `coach_intake`, secrets refused); chat tool `health_garmin` carries
-a `fitness` block. Tests `tests/test_r17a_fitness.py` (9). Full suite: 573
+a `fitness` block. Tests `tests/test_r17a_fitness.py` (11). Full suite: 575
 passed (test_r61d deselected).
 
 ## R16 — Garmin readiness, health × workload, attention bus: CODE COMPLETE 2026-12-20

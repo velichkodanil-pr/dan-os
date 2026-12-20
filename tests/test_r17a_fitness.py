@@ -166,3 +166,38 @@ async def test_tick_runs_fitness_after_wellness_sync(db, monkeypatch):
     await health.tick(111, None, now_utc=now)
     assert called == [111]
     assert (await db.get(FitnessActivity, 1)) is None
+
+
+async def test_failed_status_call_is_not_todays_measurement(db):
+    day1, day2 = date(2026, 12, 19), TODAY
+    await fitness.sync(db, 111, day1, raw={"profile": PROFILE, "status": STATUS,
+                                           "activities": [], "body": None})
+    await fitness.sync(db, 111, day2, raw={"profile": PROFILE, "status": None,
+                                           "activities": [], "body": None})
+    rows = {r.day: r for r in await health.rows_between(db, 111, day1, day2)}
+    assert rows[day1].load_acute == 412 and rows[day1].train_status == "PRODUCTIVE"
+    assert rows[day2].load_acute is None and rows[day2].train_status == ""
+    assert rows[day2].vo2max == 47                  # fresh profile value, not cached status
+    snap = await fitness.load_snapshot(db)
+    assert snap["status"]["load_acute"] == 412 and snap["status_on"] == day1.isoformat()
+
+
+async def test_chat_tool_stays_under_budget_with_many_notes_and_days(db, monkeypatch):
+    from app.core import garmin as g
+    monkeypatch.setattr(g, "today_local", lambda: TODAY)
+    for i in range(90):
+        d = date.fromordinal(TODAY.toordinal() - i)
+        await g.upsert(db, 111, d, {"sleep_sec": 25000 + i, "rhr": 52, "steps": 9000,
+                                    "hrv_status": "BALANCED", "readiness": 70})
+    acts = [{**RUN, "activityId": 10000 + i,
+             "startTimeLocal": f"2026-12-{1 + i % 19:02d} 07:00:00",
+             "startTimeGMT": f"2026-12-{1 + i % 19:02d} 05:00:00"} for i in range(60)]
+    await fitness.sync(db, 111, TODAY, raw={"profile": PROFILE, "status": STATUS,
+                                            "activities": acts, "body": BODY})
+    for i in range(12):
+        assert await fitness.add_intake(db, 111, f"нотатка {i} " + "х" * 1400) == "ok"
+    out = await chat_tools.run_tool(db, 111, "personal", "health_garmin", {"days": 90})
+    data = json.loads(out)
+    assert "error" not in data and data["fitness"]["profile"]["age"] == 39
+    assert len(out) <= 24000 and data["fitness"]["owner_notes"]
+    assert data["fitness"]["owner_notes"][-1]["text"].startswith("нотатка 11")

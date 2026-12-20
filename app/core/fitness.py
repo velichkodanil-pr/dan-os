@@ -32,6 +32,8 @@ INTAKE_KEY = "coach_intake"
 SYNC_EVERY_MIN = 360
 INTAKE_MAX = 40
 NOTE_MAX = 1500
+TOOL_ACTS = 25             # activities in the chat-tool payload
+TOOL_NOTES_CHARS = 4000    # owner notes in the chat-tool payload (newest first)
 
 SPORT_UA = {
     "running": "біг", "treadmill_running": "біг (доріжка)", "trail_running": "трейл",
@@ -492,9 +494,13 @@ async def sync(db, user_id: int, today: date | None = None, raw: dict | None = N
                     await garmin._save_tokens(db, g.client.dumps())
                 except Exception:
                     logger.exception("fitness: token save failed")
-    profile = parse_profile(raw.get("profile"), today) if raw.get("profile") else \
+    fresh_profile = bool(raw.get("profile"))
+    fresh_status = bool(raw.get("status"))
+    profile = parse_profile(raw.get("profile"), today) if fresh_profile else \
         snap.get("profile") or {}
-    status = parse_status(raw.get("status")) if raw.get("status") else \
+    # a failed status call keeps the cached one for display only: it is never
+    # written as today's measurement, and keeps its own observation date
+    status = parse_status(raw.get("status")) if fresh_status else \
         snap.get("status") or {}
     acts = [r for r in (parse_activity(a) for a in (raw.get("activities") or [])) if r]
     n_acts = await upsert_activities(db, user_id, acts)
@@ -507,17 +513,25 @@ async def sync(db, user_id: int, today: date | None = None, raw: dict | None = N
         if not profile.get("weight_kg") or last >= today - timedelta(days=30):
             profile["weight_kg"] = weights[last]
     row = await _daily(db, user_id, today)
-    if status.get("vo2max") or profile.get("vo2max_run"):
-        row.vo2max = status.get("vo2max") or profile.get("vo2max_run")
-    if status.get("load_acute") is not None:
-        row.load_acute = status["load_acute"]
-    if status.get("load_chronic") is not None:
-        row.load_chronic = status["load_chronic"]
-    if status.get("status"):
-        row.train_status = status["status"]
-    if profile.get("weight_kg") and row.weight_kg is None:
-        row.weight_kg = profile["weight_kg"]
-    snap.update(profile=profile, status=status, at=datetime.now(timezone.utc).isoformat())
+    vo2 = (status.get("vo2max") if fresh_status else None) or \
+        (profile.get("vo2max_run") if fresh_profile else None)
+    if vo2:
+        row.vo2max = vo2
+    if fresh_status:
+        if status.get("load_acute") is not None:
+            row.load_acute = status["load_acute"]
+        if status.get("load_chronic") is not None:
+            row.load_chronic = status["load_chronic"]
+        if status.get("status"):
+            row.train_status = status["status"]
+    if weights.get(today):
+        row.weight_kg = weights[today]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    snap.update(profile=profile, status=status, at=now_iso)
+    if fresh_profile:
+        snap["profile_on"] = today.isoformat()
+    if fresh_status:
+        snap["status_on"] = today.isoformat()
     if raw.get("activities") is not None:
         snap["acts_to"] = today.isoformat()
     if raw.get("body") is not None:
@@ -570,10 +584,24 @@ async def for_tool(db, user_id: int, days: int) -> dict:
     sm = summarize(acts, today, 28)
     return {
         "profile": snap.get("profile") or {},
+        "profile_on": snap.get("profile_on"),
         "training_status": snap.get("status") or {},
+        "training_status_on": snap.get("status_on"),
         "last_28_days": {k: sm[k] for k in ("n", "per_week", "hours_week", "load",
                                             "zones_pct", "active_days")},
         "activities": [{"day": a.day.isoformat(), **{c: getattr(a, c) for c in cols}}
-                       for a in acts[-40:]],
-        "owner_notes": await load_intake(db),
+                       for a in acts[-TOOL_ACTS:]],
+        "owner_notes": notes_within(await load_intake(db), TOOL_NOTES_CHARS),
     }
+
+
+def notes_within(notes: list, budget: int) -> list:
+    """Newest notes first into the budget, returned oldest → newest."""
+    out, used = [], 0
+    for n in reversed(notes):
+        t = str(n.get("text", "")) if isinstance(n, dict) else ""
+        if used + len(t) > budget:
+            break
+        out.append(n)
+        used += len(t)
+    return out[::-1]
