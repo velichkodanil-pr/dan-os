@@ -2,6 +2,24 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-20 — R17b Trainer
+
+- Owner chose «Так, усі три етапи» (20.12) on the design.
+- Day verdict is code, not model: red on readiness tier red, RHR ≥ +7 (or
+  ≥ +5 with HRV below corridor), sleep < 5 h, ACWR > 1.5; yellow on middle
+  readiness, RHR +3…+4, HRV below corridor, sleep < 6.5 h, a hard session
+  yesterday (aerobic TE ≥ 4, anaerobic TE ≥ 2.5 or load ≥ 150), ACWR > 1.3.
+  A stale training status (older than yesterday) is not used.
+- The weekly plan may come from the model, but `validate` is the authority:
+  one session a day, ≤ 6, ≤ 2 hard (tempo / intervals) never on consecutive
+  days, weekly minutes ≤ 28-day average × 1.15 + 30 (180 without history).
+- Pushing to Garmin is an external write to the owner's OWN calendar: policy
+  `workout.schedule` (L3, preview + ✅). Running / cycling go as their sport
+  with heart-rate-zone time steps; strength / mobility / walking go as
+  `cardio_training` time steps (Garmin strength workouts need exercise ids;
+  later). Workouts are not deleted from Garmin by the bot.
+- Activities sync hourly (was 6 h) so the after-workout note is timely.
+
 ## 2026-12-20 — R17 Doctor + coach (R17a data first)
 
 Owner ask (20.12): «щоб ти як доктор і тренер вів би мій стан здоровʼя і

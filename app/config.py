@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
 APP_VERSION = "r16"
-APP_RELEASE = ("R17a — тренер: профіль атлета, тренування й навантаження з Garmin")
+APP_RELEASE = ("R17b — тренер: вердикт дня, план тижня, тренування на годиннику")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
@@ -158,6 +158,7 @@ class Settings(BaseSettings):
     garmin_sync_min: int = 60              # regular sync; 0 disables Garmin
     garmin_morning: str = "05:30-11:30"    # every 10 min until last night lands
     garmin_backfill_days: int = 90
+    coach_plan_time: str = "19:30"         # R17b Sunday: next week's training plan
     # R16: Railway fleet watch — account token (Workspace = No workspace).
     railway_api_token: str = ""
     fleet_poll_min: int = 5                # 0 disables

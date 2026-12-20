@@ -1,6 +1,19 @@
 # NEXT — the one authorized round
 
-## Round 17a — Coach data from Garmin (CURRENT)
+## Round 17b — Trainer (CURRENT)
+
+1. `/plan new` → this week's remaining sessions (on Sunday: next week) with
+   zones and why; ✅ → «поставив N тренувань»; Garmin Connect calendar shows
+   «DAN.OS dd.mm …» workouts; after a watch sync they are on the fenix
+   (Training → Workouts / the day's suggested workout).
+2. Next morning the card ends with «🟢/🟡/🔴 Тренування: …» against the plan.
+3. After a recorded activity (≤ 1 h after the watch syncs): a silent
+   «✅ біг 45 хв · …» note.
+4. Sunday 19:30: next week's plan arrives with ✅ / ❌.
+5. Logs: no `trainer: tick failed`; `trainer: workout upload failed` means Garmin
+   refused a workout JSON — check the sport type / steps.
+
+## Round 17a — Coach data from Garmin (DEPLOYED 2026-12-20)
 
 1. Railway logs within ~1 h of deploy: `fitness: synced (N activities, M weigh-ins)`;
    no `fitness: sync failed`.

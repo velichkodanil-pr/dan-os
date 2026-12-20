@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 PROFILE_KEY = "fitness_profile"
 INTAKE_KEY = "coach_intake"
-SYNC_EVERY_MIN = 360
+SYNC_EVERY_MIN = 60     # activities feed the after-workout note
 INTAKE_MAX = 40
 NOTE_MAX = 1500
 TOOL_ACTS = 25             # activities in the chat-tool payload
@@ -185,7 +185,7 @@ def parse_activity(a: dict) -> dict | None:
     if local is None and gmt is None:
         return None
     day = (local or gmt.replace(tzinfo=timezone.utc).astimezone(tz())).date()
-    zones = [_int(a.get(f"hrTimeInZone_{i}")) for i in range(1, 6)]
+    zones = [_int(a.get(f"hrTimeInZone_{i}")) or 0 for i in range(1, 6)]
     return {
         "garmin_id": int(a["activityId"]),
         "day": day,
