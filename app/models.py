@@ -617,8 +617,36 @@ class HealthDaily(Base):
     load_acute: Mapped[int | None] = mapped_column(Integer, nullable=True)
     load_chronic: Mapped[int | None] = mapped_column(Integer, nullable=True)
     train_status: Mapped[str] = mapped_column(String(32), default="")
+    # R17c: night SpO2 %
+    spo2_avg: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    spo2_low: Mapped[int | None] = mapped_column(Integer, nullable=True)
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     load_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LabResult(Base):
+    """R17c: one value of the owner's lab test (blood work etc.), extracted
+    from a PDF / photo he sent with «/lab». Personal domain, medical data:
+    never in the knowledge base, embeddings or any other domain. One row per
+    (taken_on, name); a re-sent report updates in place."""
+    __tablename__ = "lab_results"
+    __table_args__ = (
+        UniqueConstraint("user_id", "taken_on", "name", name="uq_lab_results_user_day_name"),
+        Index("ix_lab_results_user_name", "user_id", "name"),
+        _domain_check("ck_lab_results_domain"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger)
+    domain: Mapped[str] = mapped_column(String(32), default="personal")
+    taken_on: Mapped[date] = mapped_column(Date)
+    name: Mapped[str] = mapped_column(String(80))
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str] = mapped_column(String(80), default="")
+    unit: Mapped[str] = mapped_column(String(32), default="")
+    ref_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ref_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    flag: Mapped[str] = mapped_column(String(4), default="")       # L | H | ""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class FitnessActivity(Base):

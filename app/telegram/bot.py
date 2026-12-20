@@ -353,7 +353,11 @@ async def run_health() -> None:
         await send_html(bot_instance, owner, text, disable_notification=True)
     await health.tick(owner, _card)
 
-    from app.core import trainer               # R17b: workout notes + Sunday plan
+    from app.core import doctor, trainer       # R17b/c: notes, plan, warnings, month
+
+    async def _month(text: str) -> None:
+        await send_html(bot_instance, owner, text, disable_notification=True)
+    await doctor.tick(owner, _month)
 
     async def _coach(text: str, token: str | None) -> None:
         await send_html(bot_instance, owner, text, disable_notification=token is None,
@@ -583,7 +587,7 @@ async def cmd_garmin(message: Message) -> None:
     lines.append(f"📚 Ночей у базі: {n}" + (f" ({first:%d.%m.%Y} – {last:%d.%m.%Y})" if n else ""))
     if not st.get("backfill_done"):
         lines.append(f"⏳ Історія довантажується (до {settings.garmin_backfill_days} днів)")
-    lines.append("Команди: /garmin sync · /health · /health 7 | 90 · /coach · /plan")
+    lines.append("Команди: /garmin sync · /health · /health 7 | 90 · /coach · /plan · /doctor")
     await send_html(bot_instance, message.chat.id, "\n".join(lines))
 
 
@@ -696,6 +700,57 @@ async def _wp_callback(cb: CallbackQuery, parts: list[str]) -> None:
         await cb.message.answer(text)
         return
     await cb.message.answer("Добре, у Garmin нічого не ставив. /plan new — інший варіант.")
+
+
+@router.message(Command("doctor"))
+async def cmd_doctor(message: Message) -> None:
+    """R17c: medical card — signals, last labs, screening calendar."""
+    if not _is_owner(message):
+        return
+    from app.core import doctor
+    async with database.session() as db:
+        text = await doctor.doctor_text(db, message.from_user.id)
+    await send_html(bot_instance, message.chat.id, text)
+
+
+@router.message(Command("checkup"))
+async def cmd_checkup(message: Message) -> None:
+    """R17c: /checkup <item> [YYYY-MM-DD] — a screening done (default today)."""
+    if not _is_owner(message):
+        return
+    from datetime import date as _date
+    from app.core import doctor, garmin
+    args = (message.text or "").split()[1:]
+    if not args:
+        await message.answer("Формат: /checkup dentist 2026-11-15 · список — /doctor")
+        return
+    when = garmin.today_local()
+    if len(args) > 1:
+        try:
+            when = _date.fromisoformat(args[1][:10])
+        except ValueError:
+            await message.answer("Дата у форматі РРРР-ММ-ДД, напр. 2026-11-15")
+            return
+    async with database.session() as db:
+        await message.answer(await doctor.mark_checkup(db, args[0], when))
+
+
+@router.message(Command("lab"))
+async def cmd_lab(message: Message) -> None:
+    if not _is_owner(message):
+        return
+    # Command() also matches a caption: a file sent with «/lab» lands here
+    if message.photo:
+        await _lab_from_file(message, message.photo[-1].file_id, "lab.jpg")
+        return
+    if message.document:
+        name = (message.document.file_name or "lab.pdf").strip()
+        if name.lower().endswith((".pdf", ".jpg", ".jpeg", ".png")):
+            await _lab_from_file(message, message.document.file_id, name)
+            return
+    await message.answer("🧪 Надішли PDF від лабораторії або фото бланку з підписом /lab — "
+                         "розберу показники, покажу що поза нормою і як змінилось. "
+                         "У базу знань аналізи не потрапляють, лише в медкартку (/doctor).")
 
 
 @router.message(Command("coach_note"))
@@ -1844,14 +1899,50 @@ async def _handle_transcript_file(message: Message, name: str, text: str) -> Non
         await message.answer(proposal_card(p), reply_markup=_proposal_kb(p.id, p.version))
 
 
+async def _lab_from_file(message: Message, file_id: str, name: str) -> None:
+    """R17c: a lab report → medical card (never the knowledge base)."""
+    from app.core import doctor
+    await message.answer("🧪 Читаю аналізи — до хвилини…")
+    try:
+        file = await message.bot.get_file(file_id)
+        url = f"https://api.telegram.org/file/bot{settings.telegram_bot_token}/{file.file_path}"
+        async with httpx.AsyncClient(timeout=120) as client:
+            data = (await client.get(url)).content
+        async with database.session() as db:
+            text = await doctor.handle_lab(db, message.from_user.id, name, data)
+    except Exception:
+        logger.exception("doctor: lab report failed")
+        text = "Не вдалося обробити аналізи, спробуй ще раз."
+    for part in doctor.split_message(text):
+        await send_html(bot_instance, message.chat.id, part)
+
+
+def _lab_caption(caption) -> bool:
+    from app.core import doctor
+    return doctor.is_lab_caption(caption)
+
+
+@router.message(F.photo, F.caption.func(_lab_caption), F.chat.type == "private")
+async def on_lab_photo(message: Message) -> None:
+    """R17c: a photo of lab results with «/lab» / «аналіз» in the caption.
+    Any other captioned photo never matches and goes on as before."""
+    if not _is_owner(message):
+        return
+    await _lab_from_file(message, message.photo[-1].file_id, "lab.jpg")
+
+
 @router.message(F.document, F.chat.type == "private")
 async def on_document(message: Message) -> None:
     if not _is_owner(message):
         return
-    from app.core import meetings
+    from app.core import doctor, meetings
     from app.core.ingest import IngestError, extract_text, ingest_document
     doc = message.document
     name = (doc.file_name or "file").strip()
+    if doctor.is_lab_caption(message.caption) and name.lower().endswith(
+            (".pdf", ".jpg", ".jpeg", ".png")):
+        await _lab_from_file(message, doc.file_id, name)
+        return
     if not name.lower().endswith(ALLOWED_DOC_EXT):
         await message.answer("Підтримую pdf, docx, xlsx, csv, txt, md і "
                              "транскрипти vtt/srt — цей формат поки ні.")
