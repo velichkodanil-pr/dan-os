@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
 APP_VERSION = "r16"
-APP_RELEASE = ("R18.1 — циферблат v2: план-факт заявок, півкільце здоровʼя, пульс, кроки, погода")
+APP_RELEASE = ("R19 — гроші з monobank: вебхук, пейджер на годинник, бриф, /money, MCP")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
@@ -163,6 +163,20 @@ class Settings(BaseSettings):
     railway_api_token: str = ""
     fleet_poll_min: int = 5                # 0 disables
     fleet_ignore: str = ""                 # service names to skip, comma-separated
+
+    # R19: monobank (personal API). MONO_TOKEN from api.monobank.ua — secret,
+    # never logged; empty disables the whole module. Thresholds in UAH.
+    mono_token: str = ""
+    mono_sync_min: int = 60                # statement catch-up behind the webhook
+    mono_backfill_days: int = 90
+    mono_big_uah: float = 5000             # a debit this big → pager (P1)
+    mono_income_uah: float = 10000         # an incoming payment this big → pager
+    mono_new_merchant_uah: float = 2000    # first time at a merchant and this big → «перевір»
+    mono_burst_n: int = 4                  # this many debits …
+    mono_burst_min: int = 15               # … within this many minutes → «перевір»
+    # Read-only MCP endpoint /mcp/money/<key> for Claude. Empty = off (404);
+    # at least 24 characters. Set by the owner in Railway, never in chat.
+    money_mcp_key: str = ""
 
     # Cowork knowledge channel: enables POST /admin/ingest when set
     admin_token: str = ""

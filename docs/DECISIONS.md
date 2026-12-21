@@ -2,6 +2,34 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-21 — R19 money (monobank)
+
+- Owner ask (21.12, «так, давай розробляй»): of five ideas — 1 money in the
+  morning brief, 2 pager alerts on the watch, 5 «own MCP to mono». Deferred:
+  budget on the watch face (3), receipts → Kasa Travelon (4).
+- Personal domain only. Source: monobank's open personal API with the
+  owner's token in `MONO_TOKEN` (Railway only; never stored, logged or
+  shown). One table `mono_transactions` keyed by monobank's id; no IBAN,
+  EDRPOU or full card number is stored, only the last 4 digits of a card.
+- monobank allows one personal call a minute, so the tick makes at most one
+  call per 61 s from a queue (accounts → webhook → rates → statement windows).
+  The webhook is primary; a statement catch-up every `MONO_SYNC_MIN` covers
+  lost deliveries. The webhook URL's secret is derived from the server's own
+  secret (no new variable); secret paths are redacted from the access log.
+- Categories are a fixed MCC map (no model). Own-account moves (by monobank's
+  text, or a debit/credit pair of the same UAH amount within 3 min) are
+  «internal» and never count as spend or income. Refunds count as income.
+- Alerts are rules: a debit ≥ `MONO_BIG_UAH` (P1), income ≥
+  `MONO_INCOME_UAH` (P1), «перевір» (P0) for risky MCC (crypto, betting),
+  a burst of debits, or a first operation at a merchant ≥
+  `MONO_NEW_MERCHANT_UAH`. Only operations younger than 2 h page; the
+  back-fill never pages.
+- «Own MCP»: a read-only MCP endpoint `/mcp/money/<MONEY_MCP_KEY>`
+  (streamable HTTP, JSON answers) with two tools over the same query as the
+  bot's `money_mono` chat tool. A secret URL rather than OAuth: one owner,
+  read-only data, the key lives only in Railway and in the owner's Claude
+  connector settings. Empty or short key → 404. Output passes the secret scan.
+
 ## 2026-12-21 — R18.1 watch face v2
 
 - Owner ask (21.12): steps, heart rate, a half-ring whose colour is the

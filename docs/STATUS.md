@@ -13,6 +13,18 @@ and NEXT._
 
 
 
+## R19 — money from monobank: CODE COMPLETE 2026-12-21
+
+`app/core/money.py` + `app/webapp/money_routes.py`, table
+`mono_transactions` (migration b0c1d2e3f4a5). monobank personal API with
+`MONO_TOKEN`: webhook `/mono/hook/<derived secret>` (registered by the bot
+itself), statement catch-up and a 90-day back-fill at one call a minute,
+balances from client-info, rates from /bank/currency. Pager alerts
+`money.big` (P1), `money.income` (P1), `money.suspicious` (P0). Morning
+brief «💳 Гроші». `/money`, `/money ops`, `/money sync`, `/money budget N`.
+Chat tool `money_mono` (personal only) and MCP `/mcp/money/<MONEY_MCP_KEY>`
+(tools `money_overview`, `money_query`). Tests `tests/test_r19_money.py` (13).
+
 ## R18.1 — watch face v2 (plan-fact, health half-ring, HR, steps, weather): CODE COMPLETE 2026-12-21
 
 Owner ask 21.12 after a day with v1. The face now has two half-rings instead

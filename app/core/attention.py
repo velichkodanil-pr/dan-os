@@ -75,6 +75,9 @@ KINDS: dict[str, Kind] = {
     "health.garmin": Kind(P2, "Garmin: немає доступу / синхронізації", 720),
     "health.flag": Kind(P2, "Здоров'я: сигнали з годинника (недосип, HRV, пульс)", 0),
     "health.alert": Kind(P1, "Здоров'я: сильні сигнали (пульс +10, низький SpO2)", 0),
+    "money.suspicious": Kind(P0, "Гроші: підозріла операція по картці mono", 0),
+    "money.big": Kind(P1, "Гроші: велика витрата з картки mono", 0),
+    "money.income": Kind(P1, "Гроші: велике надходження на mono", 0),
     "test": Kind(P1, "Перевірка пейджера", 0),
 }
 

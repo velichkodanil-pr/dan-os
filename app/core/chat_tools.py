@@ -140,6 +140,28 @@ TOOL_DEFS = [
                     "(1–90, за замовчуванням 7).",
      "input_schema": {"type": "object", "properties": {
          "days": {"type": "integer"}}, "required": []}},
+    {"name": "money_mono",
+     "description": "Гроші Данила з карток і банок monobank: витрати й "
+                    "надходження за період у гривнях, по категоріях (продукти, "
+                    "кафе й ресторани, таксі, подорожі, аптеки, підписки…), по "
+                    "місцях, днях чи місяцях; окремі операції; баланси карток. "
+                    "Використовуй на «скільки я витратив на ресторани в грудні», "
+                    "«де найбільше витрат цього місяця», «скільки пішло на "
+                    "Сільпо», «які були надходження», «який баланс». Перекази між "
+                    "своїми рахунками не рахуються. Період за замовчуванням — "
+                    "поточний місяць.",
+     "input_schema": {"type": "object", "properties": {
+         "date_from": {"type": "string", "description": "ДД.ММ.РРРР"},
+         "date_to": {"type": "string", "description": "ДД.ММ.РРРР"},
+         "category": {"type": "string",
+                      "description": "категорія словами: ресторани, продукти, таксі, "
+                                     "пальне, подорожі, аптеки, одяг, техніка, "
+                                     "підписки, розваги, перекази, готівка…"},
+         "merchant": {"type": "string", "description": "частина назви місця / отримувача"},
+         "kind": {"type": "string", "enum": ["spend", "income", "all"]},
+         "group_by": {"type": "string", "enum": ["category", "merchant", "day", "month"]},
+         "limit": {"type": "integer", "description": "скільки операцій показати (0–100)"}},
+         "required": []}},
 ]
 
 _POLICY = {"wiki_index": "wiki.read", "wiki_page": "wiki.read",
@@ -150,7 +172,8 @@ _POLICY = {"wiki_index": "wiki.read", "wiki_page": "wiki.read",
            "travelon_document": "travelon.read",
            "travelon_stats": "travelon.read",
            "home_power": "power.read",
-           "health_garmin": "health.read"}
+           "health_garmin": "health.read",
+           "money_mono": "money.read"}
 
 # §10: TravelON tools are a domain-scoped capability, not a general one. They
 # are hidden from the model outside the travelon domain (tools_for_domain) AND
@@ -167,7 +190,7 @@ _TRAVELON_WRONG_DOMAIN = {
 
 
 # R8.2: home power is PERSONAL — the mirror image of the TravelON gate.
-_PERSONAL_TOOLS = {"home_power", "health_garmin"}
+_PERSONAL_TOOLS = {"home_power", "health_garmin", "money_mono"}
 _PERSONAL_WRONG_DOMAIN = {
     "error": "wrong_domain",
     "note": "Дані про світло й енергію вдома доступні лише в особистому "
@@ -510,7 +533,19 @@ def _fit_health(out: dict, budget: int) -> dict:
     return out
 
 
+async def _t_money_mono(db, user_id, domain, args):
+    """R19: monobank operations, personal only (gated in run_tool too)."""
+    from app.core import money
+    from app.core.domains import Domain
+    if domain != Domain.PERSONAL:
+        return dict(_PERSONAL_WRONG_DOMAIN)
+    if not money.configured():
+        return {"note": "monobank не підключено: потрібна змінна MONO_TOKEN у Railway. /money"}
+    return await money.query(db, user_id, args)
+
+
 _EXECUTORS = {"home_power": _t_home_power,
+              "money_mono": _t_money_mono,
               "health_garmin": _t_health_garmin,
               "wiki_index": _t_wiki_index, "wiki_page": _t_wiki_page,
               "search_knowledge": _t_search_knowledge,
@@ -542,7 +577,8 @@ _WITHHELD = {"withheld": True, "reason": "secret_detected",
 # the envelope a valid object no matter what. A policy document legitimately
 # needs a bigger budget than a task list, hence the per-tool override.
 _PAYLOAD_DEFAULT = 8000
-_PAYLOAD_LIMITS = {"travelon_document": 24000, "health_garmin": 24000}
+_PAYLOAD_LIMITS = {"travelon_document": 24000, "health_garmin": 24000,
+                   "money_mono": 16000}
 
 
 def _payload(result, limit: int) -> str:

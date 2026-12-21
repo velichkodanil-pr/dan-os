@@ -313,6 +313,12 @@ async def _loop(send_message, run_brief, run_checkin, run_digest, run_weekly,
                                     lambda _owner: fleet.tick())
         except Exception:
             logger.exception("fleet tick failed")
+        try:   # R19: monobank — self-throttled to one API call a minute
+            from app.core import money
+            if money.configured():
+                await money.tick()
+        except Exception:
+            logger.exception("money tick failed")
         if run_health is not None:
             try:
                 await run_health()
