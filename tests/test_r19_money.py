@@ -102,7 +102,8 @@ def test_accounts_snapshot_and_rates():
     assert "537541" not in json.dumps(snap)
     assert money.account_name(snap[0]) == "чорна ₴ *1234"
     assert money.account_name(snap[1]) == "банка «Відпустка»"
-    assert "чорна ₴ *1234 4\u202f000\u00a0₴" in money.balances_line({"accounts": snap})
+    lines = money.balance_lines({"accounts": snap})
+    assert lines[1] == "• Чорна ₴ *1234: 4\u202f000\u00a0₴"
     assert money.rates_from([{"currencyCodeA": 840, "currencyCodeB": 980, "rateBuy": 41.0,
                               "rateSell": 42.0}, {"currencyCodeA": 978, "currencyCodeB": 980,
                                                   "rateCross": 48.5},
@@ -398,3 +399,25 @@ async def test_chat_tool_trims_items_not_answer(db, mono_on):
     assert "error" not in out and out["operations"] == 100
     assert out.get("items_trimmed") and 0 < len(out["items"]) < 100
     assert out["items"][0]["description"].endswith("000")   # newest kept
+
+
+def test_balance_lines_readable_with_uah_total():
+    st = {"rates": {"840": 41.5, "978": 48.5}, "accounts": [
+        {"id": "u", "type": "black", "cur": 840, "last4": "0912", "balance": 24600, "credit": 0},
+        {"id": "e", "type": "black", "cur": 978, "last4": "4123", "balance": 396400, "credit": 0},
+        {"id": "p", "type": "platinum", "cur": 980, "last4": "3781",
+         "balance": 7174900, "credit": 15000000},
+        {"id": "w", "type": "white", "cur": 980, "last4": "8704", "balance": 123800, "credit": 0},
+        {"id": "z", "type": "iron", "cur": 980, "last4": "0000", "balance": 0, "credit": 0},
+        {"id": "j", "type": "jar", "title": "Відпустка", "cur": 980, "balance": 250000}]}
+    lines = money.balance_lines(st)
+    total = 24600 * 41.5 + 396400 * 48.5 - 7825100 + 123800 + 250000
+    assert lines[0] == (f"💰 <b>Разом: ≈ {money.fmt_uah(round(total))}</b> "
+                        "(з мінусом боргу по кредитці)")
+    assert lines[1] == ("• Платинова ₴ *3781: борг 78\u202f251\u00a0₴ · вільно "
+                        "71\u202f749\u00a0₴ з 150\u202f000\u00a0₴")
+    assert lines[2] == "• Біла ₴ *8704: 1\u202f238\u00a0₴"
+    assert lines[3].startswith("• Чорна € *4123: 3\u202f964\u00a0€ ≈ 192\u202f")
+    assert lines[4] == "• Чорна $ *0912: 246\u00a0$ ≈ 10\u202f209\u00a0₴"
+    assert lines[5] == "• Банка «Відпустка»: 2\u202f500\u00a0₴"
+    assert len(lines) == 6                                     # empty card hidden
