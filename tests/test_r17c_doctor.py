@@ -246,3 +246,14 @@ async def test_month_report_retried_after_failed_send(db, monkeypatch):
     await doctor.tick(111, flaky, now=first + timedelta(minutes=30))
     await doctor.tick(111, flaky, now=first + timedelta(hours=1))
     assert len(calls) == 2
+
+
+def test_spo2_line():
+    rows = _rows()
+    line = doctor.spo2_line(rows, TODAY)
+    assert "20.12: 95%, мінімум 90%" in line and "за 7 ночей у середньому 95%" in line
+    for r in rows:
+        r.spo2_avg = r.spo2_low = None
+    assert "даних немає" in doctor.spo2_line(rows, TODAY)
+    rows[-1].spo2_avg, rows[-1].spo2_low = 94, None
+    assert doctor.spo2_line(rows, TODAY) == "🫁 SpO2 уночі 20.12: 94%"

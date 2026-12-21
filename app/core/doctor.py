@@ -386,6 +386,27 @@ async def mark_checkup(db, item: str, when: date) -> str:
     return f"✅ Записав: {label} — {when:%d.%m.%Y}."
 
 
+def spo2_line(rows: list, today: date) -> str:
+    """Night SpO2 for /doctor: the latest night plus the 7-day picture, or a
+    hint to switch Pulse Ox on when the watch sent nothing this week. Pure."""
+    week = [r for r in rows if today - timedelta(days=6) <= r.day <= today
+            and getattr(r, "spo2_avg", None) is not None]
+    if not week:
+        return ("🫁 SpO2 уночі: за тиждень даних немає. Увімкни на годиннику "
+                "Pulse Ox → During Sleep (MENU → Health &amp; Wellness → Pulse Ox).")
+    last = max(week, key=lambda r: r.day)
+    out = f"🫁 SpO2 уночі {last.day:%d.%m}: {last.spo2_avg}%"
+    if last.spo2_low:
+        out += f", мінімум {last.spo2_low}%"
+    if len(week) > 1:
+        avg = round(sum(r.spo2_avg for r in week) / len(week))
+        lows = [r.spo2_low for r in week if r.spo2_low]
+        out += f" · за {len(week)} ночей у середньому {avg}%"
+        if lows:
+            out += f", найнижче {min(lows)}%"
+    return out
+
+
 async def doctor_text(db, user_id: int, today: date | None = None) -> str:
     from app.core import fitness, garmin, health
     today = today or garmin.today_local()
@@ -402,6 +423,7 @@ async def doctor_text(db, user_id: int, today: date | None = None) -> str:
         lines += [f"{'⚠️' if f.level == 1 else 'ℹ️'} {html.escape(f.title)}" for f in fl]
     else:
         lines.append("Сигналів із годинника зараз немає ✅")
+    lines.append(spo2_line(rows, today))
     if labs:
         last_day = max(r.taken_on for r in labs)
         last = [r for r in labs if r.taken_on == last_day]
