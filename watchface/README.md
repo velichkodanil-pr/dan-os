@@ -2,13 +2,20 @@
 
 Connect IQ watch face, product `fenix7` (fenix 7 / 7 Solar / 7 Sapphire Solar).
 
-- Ring colour + word: the day's training verdict from DAN.OS
-  (green МОЖНА / yellow ЛЕГКО / red ПАУЗА; grey = no data or older than 2 h).
-- BB: live Body Battery from the watch; РАНОК = this morning's value.
-- ЗАЯВКИ: Travelon sales today so far (Kyiv day), `+N` against the same time
-  a week ago, ≈ EUR.
-- Bottom: time of the data (Kyiv) and the watch battery; `КОД 123456` while
-  pairing; `НЕМА ТЕЛЕФОНУ` when the phone is out of reach.
+- Left half-ring: Body Battery (length) in the colour of the health tier
+  (training verdict + doctor's signals).
+- Right half-ring: Travelon sales today against the day's plan; the white
+  tick is where the day should be by now (green on pace, yellow up to 20 %
+  behind, red worse, blue = pace unknown).
+- Top: date, weather icon and outside temperature (Garmin's weather).
+- Word under the time: the day's training verdict (МОЖНА / ЛЕГКО / ПАУЗА).
+- ♥ heart rate, steps (green at the daily goal).
+- BB: live Body Battery; РАНОК = this morning's value, or ЛІКАР N when the
+  doctor has N active signals (`/doctor`).
+- ЗАЯВКИ: sales today / plan, `+N` against the same time a week ago, ≈ EUR.
+- Bottom: Kyiv time when the watch is in another time zone (else the time
+  of the data) and the watch battery; `КОД 123456` while pairing;
+  `НЕМА ТЕЛЕФОНУ` when the phone is out of reach.
 
 Data: `GET https://dan-os-production.up.railway.app/watch/face`, fetched by
 the background service through Garmin Connect on the phone every 15 min.

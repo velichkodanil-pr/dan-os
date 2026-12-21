@@ -9,10 +9,15 @@ Pins:
      sales count / week-ago count / approx EUR — no order, agency, hotel or
      country data, no reasons;
   4. sales: tests and rebooking copies are not sales;
-  5. the snapshot is cached: a second request makes no report call.
+  5. the snapshot is cached: a second request makes no report call;
+  6. v2: the health tier is the verdict made worse by the doctor's signals;
+     the day's plan is the typical same weekday (hour curve of the last
+     weeks) × growth, or the fixed number; "expected by now" follows the curve;
+     the curve refresh runs in the background, at most once per retry window.
 """
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -22,8 +27,13 @@ from app.main import app
 from app.models import AppState
 
 
-def _order(no, *, test=False, rebook="", cur="EUR", gross=1000.0):
+KYIV = ZoneInfo("Europe/Kyiv")
+
+
+def _order(no, *, test=False, rebook="", cur="EUR", gross=1000.0, hour=None):
     return SimpleNamespace(order_no=no, is_test=test, is_rebooking=bool(rebook),
+                           created_at=(datetime(2026, 12, 13, hour, 30, tzinfo=KYIV)
+                                       if hour is not None else None),
                            approx_eur=gross * (1.0 if cur == "EUR" else 0.86),
                            agency="Agency X", hotel="Hotel Y", country="Turkey")
 
@@ -60,9 +70,14 @@ def fake_sources(monkeypatch):
             return [_order("p1")]
         return [_order("1"), _order("2"), _order("t", test=True)]
 
+    def no_spawn(coro):
+        calls["spawned"] = calls.get("spawned", 0) + 1
+        coro.close()
+
     monkeypatch.setattr(travelon, "configured", lambda: True)
     monkeypatch.setattr(bookings, "fetch_created", fake_fetch)
     monkeypatch.setattr(garmin, "today_local", lambda: date(2026, 12, 20))
+    monkeypatch.setattr(watch_face, "_spawn", no_spawn)
     watch_face.reset_cache()
     yield calls
     watch_face.reset_cache()
@@ -106,15 +121,20 @@ async def test_pair_and_payload(db, fake_sources):
     r = await _get(KEY_A)
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     data = r.json()
-    assert set(data) == {"v", "at", "tier", "plan", "bb", "n", "prev", "eur"}
-    assert data["v"] == 1 and data["tier"] == 0 and data["bb"] == 77
+    assert set(data) == {"v", "at", "koff", "tier", "plan", "bb", "hl", "fl",
+                         "n", "prev", "eur", "sp", "se"}
+    assert data["v"] == 2 and data["tier"] == 0 and data["bb"] == 77
+    assert data["hl"] == 0 and data["fl"] == 0
     assert data["n"] == 2 and data["prev"] == 1 and data["eur"] == 2000
+    assert data["sp"] is None and data["se"] is None             # curve not ready
+    assert fake_sources["spawned"] == 1                          # asked for once
     for leak in ("Agency", "Hotel", "Turkey", "p1"):
         assert leak not in r.text
 
     calls = fake_sources["report"]
     assert (await _get(KEY_A)).status_code == 200
     assert fake_sources["report"] == calls                       # cached
+    assert fake_sources["spawned"] == 1                          # no refresh storm
 
     code_b = (await _get(KEY_B)).json()["pair"]                  # a new watch
     assert await watch_face.confirm_pairing(db, code_b)
@@ -134,6 +154,99 @@ async def test_no_night_yet_and_no_travelon(db, monkeypatch):
     watch_face.reset_cache()
     data = await watch_face.snapshot(db, 111,
                                      datetime(2026, 12, 20, 13, 5, tzinfo=timezone.utc))
-    assert data == {"v": 1, "at": "15:05", "tier": None, "plan": None, "bb": None,
-                    "n": None, "prev": None, "eur": None}
+    assert data == {"v": 2, "at": "15:05", "koff": 7200, "tier": None, "plan": None,
+                    "bb": None, "hl": None, "fl": 0, "n": None, "prev": None,
+                    "eur": None, "sp": None, "se": None}
     watch_face.reset_cache()
+
+
+def test_hour_curve_and_plan_numbers():
+    day1 = [_order("1", hour=9), _order("2", hour=9), _order("3", hour=14),
+            _order("t", hour=10, test=True), _order("r", hour=11, rebook="1")]
+    day2 = [_order("4", hour=9), _order("5", hour=20)]
+    curve = watch_face.hour_curve([day1, day2])
+    assert len(curve) == 24 and curve[8] == 0 and curve[9] == 1.5
+    assert curve[14] == 2.0 and curve[23] == 2.5
+    assert watch_face.hour_curve([]) == []
+
+    at = lambda h, m=0: datetime(2026, 12, 20, h, m, tzinfo=KYIV)   # noqa: E731
+    flat = [0.0] * 8 + [10.0 * (i + 1) for i in range(10)] + [100.0] * 6   # 08–18
+    assert watch_face.plan_numbers(flat, None, 1.0, at(7)) == (100, 0)
+    assert watch_face.plan_numbers(flat, None, 1.0, at(13)) == (100, 50)
+    assert watch_face.plan_numbers(flat, None, 1.0, at(13, 30)) == (100, 55)
+    assert watch_face.plan_numbers(flat, None, 1.2, at(23, 59)) == (120, 120)
+    assert watch_face.plan_numbers(flat, 40, 1.0, at(13)) == (40, 20)    # fixed, same pace
+    assert watch_face.plan_numbers(None, 40, 1.0, at(13)) == (40, None)
+    assert watch_face.plan_numbers(None, None, 1.0, at(13)) == (None, None)
+    assert watch_face.plan_numbers([0.0] * 24, None, 1.0, at(13)) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_plan_refresh_and_settings(db, monkeypatch):
+    asked = []
+
+    async def fake_fetch(start, end):
+        asked.append((start, end))
+        if len(asked) == 2:
+            raise RuntimeError("report down")            # one day may fail
+        return [_order("a", hour=10), _order("b", hour=12), _order("c", hour=16)]
+
+    spawned = []
+    monkeypatch.setattr(travelon, "configured", lambda: True)
+    monkeypatch.setattr(bookings, "fetch_created", fake_fetch)
+    monkeypatch.setattr(watch_face, "_spawn", spawned.append)
+    watch_face.reset_cache()
+    now = datetime(2026, 12, 21, 11, 0, tzinfo=timezone.utc)      # Mon 13:00 Kyiv
+
+    assert await watch_face.plan_part(db, now) == {"sp": None, "se": None}
+    assert len(spawned) == 1
+    assert await watch_face.plan_part(db, now) == {"sp": None, "se": None}
+    assert len(spawned) == 1                                      # one at a time
+    await spawned[0]                                              # the refresh itself
+    assert len(asked) == 4
+    assert [s.astimezone(KYIV).date() for s, _ in asked] == [
+        date(2026, 12, 14), date(2026, 12, 7), date(2026, 11, 30), date(2026, 11, 23)]
+    assert all(e - s == timedelta(days=1) for s, e in asked)
+    assert await watch_face.plan_part(db, now) == {"sp": 3, "se": 2}
+    assert len(spawned) == 1                                      # fresh: no refetch
+
+    assert await watch_face.set_plan(db, "+100%") is None
+    assert await watch_face.plan_part(db, now) == {"sp": 6, "se": 4}
+    assert await watch_face.set_plan(db, "30") is None
+    assert await watch_face.plan_part(db, now) == {"sp": 30, "se": 20}
+    text = await watch_face.plan_text(db, now)
+    assert "30" in text and "вручну" in text and "13:00" in text
+    assert await watch_face.set_plan(db, "auto") is None
+    assert await watch_face.plan_part(db, now) == {"sp": 3, "se": 2}
+    assert "типовий понеділок за 3 тижні: 3" in await watch_face.plan_text(db, now)
+    for bad in ("", "0", "abc", "+900%", "99999"):
+        assert await watch_face.set_plan(db, bad)
+    stored = (await db.get(AppState, watch_face.PLAN_STATE)).value
+    assert "Agency" not in stored and "Hotel" not in stored
+
+    # tomorrow the curve is stale: plan unknown again until the refresh lands
+    watch_face.reset_cache()
+    tomorrow = now + timedelta(days=1)
+    assert await watch_face.plan_part(db, tomorrow) == {"sp": None, "se": None}
+    assert len(spawned) == 2
+    spawned[1].close()
+    watch_face.reset_cache()
+
+
+@pytest.mark.asyncio
+async def test_health_tier_takes_doctor_signals(db, monkeypatch):
+    from app.core import doctor
+    monkeypatch.setattr(garmin, "today_local", lambda: date(2026, 12, 20))
+    await garmin.upsert(db, 111, date(2026, 12, 20),
+                        {"sleep_sec": 27000, "readiness": 80, "rhr": 52,
+                         "readiness_level": "HIGH", "bb_wake": 77})
+    await db.commit()
+    assert (await watch_face.verdict_part(db, 111))["hl"] == 0
+    monkeypatch.setattr(doctor, "flags", lambda rows, today: [
+        doctor.Flag("sleep_debt", 2, "t", "b")])
+    part = await watch_face.verdict_part(db, 111)
+    assert (part["tier"], part["hl"], part["fl"]) == (0, 1, 1)
+    monkeypatch.setattr(doctor, "flags", lambda rows, today: [
+        doctor.Flag("sleep_debt", 2, "t", "b"), doctor.Flag("rhr_jump", 1, "t", "b")])
+    part = await watch_face.verdict_part(db, 111)
+    assert (part["tier"], part["hl"], part["fl"]) == (0, 2, 2)

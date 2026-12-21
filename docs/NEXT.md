@@ -1,6 +1,20 @@
 # NEXT — the one authorized round
 
-## Round 18 — fenix 7 watch face (CURRENT)
+## Round 18.1 — watch face v2 (CURRENT)
+
+1. Railway logs after deploy: `watch_face: plan curve refreshed (N days)`
+   within ~15 min of the watch's first request; no `watch_face: plan curve
+   failed`.
+2. `/watch plan` → «План заявок на сьогодні: N (типовий <день> за 4 тижні …)»
+   and where the day should be by now; `/watch plan 35`, `/watch plan +15%`,
+   `/watch plan auto` change it.
+3. Copy the new `DanOS.prg` (release `watchface-build`) over the old one in
+   `GARMIN/APPS/`. If the bottom shows «КОД …» again → `/watch <code>`.
+4. On the watch: left half-ring = Body Battery in the health colour, right
+   half-ring = sales / plan with a white pace tick, ♥ pulse, steps, date +
+   weather icon + temperature, «КИЇВ hh:mm» at the bottom while abroad.
+
+## Round 18 — fenix 7 watch face
 
 1. Railway logs after deploy: no `watch_face:` errors; `GET /watch/face`
    without a key → 401.

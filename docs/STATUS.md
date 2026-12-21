@@ -13,6 +13,23 @@ and NEXT._
 
 
 
+## R18.1 — watch face v2 (plan-fact, health half-ring, HR, steps, weather): CODE COMPLETE 2026-12-21
+
+Owner ask 21.12 after a day with v1. The face now has two half-rings instead
+of one ring: left = Body Battery (length) in the colour of the health tier
+(the training verdict made worse by the doctor's signals: P1 → red, P2 →
+yellow), right = Travelon sales today against the day's plan with a white
+tick where the day should be by now (green on pace, yellow up to 20 % behind,
+red worse, blue while the pace is unknown). New on the watch itself, no
+server: heart rate, steps (green at the goal), outside temperature + a
+weather icon from Garmin's weather, Kyiv time at the bottom when the watch
+is in another time zone. Server `GET /watch/face` schema `v: 2` adds `hl`,
+`fl`, `sp`, `se`, `koff` (v1 builds ignore them). The plan (`sp`) is the
+typical same weekday — the average of the last 4 same weekdays, hour by
+hour, refreshed once a day in the background — times a growth factor, or a
+fixed number: `/watch plan`, `/watch plan 35`, `/watch plan +15%`,
+`/watch plan auto`. Tests `tests/test_r18_watch_face.py` (8).
+
 ## R18 — fenix 7 watch face (Connect IQ): CODE COMPLETE 2026-12-20
 
 `watchface/` (Monkey C, product `fenix7`, API ≥ 3.3): time and date, the

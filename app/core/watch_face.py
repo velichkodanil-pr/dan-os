@@ -1,9 +1,11 @@
 """R18 — data for the owner's own fenix 7 watch face (Connect IQ, `watchface/`).
 
 GET /watch/face answers one small JSON the watch fetches every 15 minutes
-through the phone: today's training verdict (🟢🟡🔴), this morning's Body
-Battery and Travelon sales for today so far against the same time a week ago.
-The live Body Battery comes from the watch's own sensor history, not from here.
+through the phone: today's training verdict (🟢🟡🔴), the health tier (the
+verdict made worse by the doctor's signals), this morning's Body Battery,
+Travelon sales for today so far against the same time a week ago and against
+the day's plan (v2), and Kyiv's UTC offset for the second clock. Live Body
+Battery, heart rate, steps and the weather come from the watch itself.
 
 Access: the watch's own random key, paired once with a 6-digit code the face
 shows and the owner sends as `/watch 123456` (a watch face cannot sign Telegram
@@ -31,7 +33,7 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-SCHEMA = 1
+SCHEMA = 2
 KEY_STATE = "watch_face"
 SALES_SECONDS = 600            # the report is ~1 MB on a busy day
 VERDICT_SECONDS = 300
@@ -49,6 +51,7 @@ def _get_lock() -> asyncio.Lock:
 
 def reset_cache() -> None:
     _cache.update(sales_at=0.0, sales=None, verdict_at=0.0, verdict=None)
+    _plan_try.update(at=0.0, running=False)
 
 
 # ---------- key (paired from the watch) ----------
@@ -147,21 +150,38 @@ def key_from_header(authorization: str) -> str:
     return v[7:].strip() if v.lower().startswith("bearer ") else ""
 
 
-# ---------- personal: the day's verdict ----------
+# ---------- personal: the day's verdict and the health tier ----------
+
+_NO_NIGHT = {"tier": None, "plan": None, "bb": None, "hl": None, "fl": 0}
+
 
 async def verdict_part(db, user_id: int) -> dict:
-    """{'tier': 0|1|2|None, 'plan': kind|None, 'bb': int|None}; None tier while
-    last night has not synced."""
-    from app.core import garmin, health, trainer
+    """tier: the training verdict 0|1|2 (None while last night has not
+    synced); hl: the health tier for the left half-ring — the verdict made
+    worse by the doctor's early-warning signals (P1 → red, P2 → yellow);
+    fl: how many signals are active (the texts stay in /doctor)."""
+    from app.core import doctor, garmin, health, trainer
     today = garmin.today_local()
-    rows = await health.rows_between(db, user_id, today - timedelta(days=28), today)
+    rows = await health.rows_between(db, user_id, today - timedelta(days=60), today)
     row = next((r for r in rows if r.day == today), None)
     if not garmin.has_night(row):
-        return {"tier": None, "plan": None, "bb": None}
-    base = health.baseline([r for r in rows if r.day < today])
+        return dict(_NO_NIGHT)
+    base = health.baseline([r for r in rows
+                            if today - timedelta(days=28) <= r.day < today])
     tier, _reasons, planned = await trainer.day_verdict(db, user_id, today, row, base)
+    hl, fl = tier, 0
+    try:
+        flags = doctor.flags(rows, today)
+        fl = len(flags)
+        if any(f.level == 1 for f in flags):
+            hl = 2
+        elif flags:
+            hl = max(hl, 1)
+    except Exception:
+        logger.exception("watch_face: doctor flags failed")
     return {"tier": tier, "plan": (planned or {}).get("kind"),
-            "bb": int(row.bb_wake) if row.bb_wake is not None else None}
+            "bb": int(row.bb_wake) if row.bb_wake is not None else None,
+            "hl": hl, "fl": fl}
 
 
 # ---------- travelon: sales today ----------
@@ -192,6 +212,171 @@ async def sales_part(now: datetime) -> dict | None:
     return sales_counts(cur, None if isinstance(prev, BaseException) else prev)
 
 
+# ---------- travelon: the day's plan (plan / fact) ----------
+#
+# There is no sales plan in the system, so the plan for today is the typical
+# same weekday: the average of the last PLAN_WEEKS same weekdays, times the
+# owner's growth factor — or the fixed number he set (`/watch plan 35`).
+# "Expected by now" follows the same days' hour-by-hour curve, so the watch can
+# say whether the day is on pace. Kept in app_state: 24 averaged counts per
+# weekday — no orders, no agencies, no money.
+
+PLAN_STATE = "watch_face_plan"   # {"fixed", "growth", "day", "curve", "days"}
+PLAN_WEEKS = 4
+PLAN_MIN_DAYS = 2
+PLAN_RETRY_SEC = 30 * 60
+GROWTH_MIN, GROWTH_MAX = 0.5, 3.0
+FIXED_MAX = 5000
+
+_plan_try: dict = {"at": 0.0, "running": False}
+_tasks: set = set()
+
+
+def _spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+def hour_curve(days: list[list]) -> list[float]:
+    """Pure: the average CUMULATIVE number of sales by the end of each hour
+    (24 values) over these days' orders."""
+    from app.core import bookings
+    if not days:
+        return []
+    total = [0.0] * 24
+    for orders in days:
+        per_hour = [0] * 24
+        for o in bookings.sales(orders):
+            if o.created_at is not None:
+                per_hour[o.created_at.hour] += 1
+        run = 0
+        for h in range(24):
+            run += per_hour[h]
+            total[h] += run
+    return [round(v / len(days), 2) for v in total]
+
+
+def plan_numbers(curve: list[float] | None, fixed: int | None, growth: float,
+                 local: datetime) -> tuple[int | None, int | None]:
+    """Pure: (plan for the whole day, expected by `local`); None when unknown."""
+    full = curve[23] if curve and len(curve) == 24 else None
+    if fixed:
+        plan = int(fixed)
+    elif full:
+        plan = max(1, int(round(full * growth)))
+    else:
+        return None, None
+    if not full:
+        return plan, None
+    h = local.hour
+    before = curve[h - 1] if h else 0.0
+    by_now = before + (curve[h] - before) * (local.minute / 60)
+    return plan, int(round(plan * by_now / full))
+
+
+async def refresh_curve(now: datetime) -> bool:
+    """Fetch the last PLAN_WEEKS same weekdays and store today's curve."""
+    from app import db as database
+    from app.core import bookings, trainer
+    local = now.astimezone(ZoneInfo(settings.tz_name))
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    got = await asyncio.gather(*[
+        bookings.fetch_created(start - timedelta(days=7 * k),
+                               start - timedelta(days=7 * k) + timedelta(days=1))
+        for k in range(1, PLAN_WEEKS + 1)], return_exceptions=True)
+    days = [d for d in got if not isinstance(d, BaseException)]
+    if len(days) < PLAN_MIN_DAYS:
+        logger.warning("watch_face: plan curve unavailable (%d of %d days)",
+                       len(days), PLAN_WEEKS)
+        return False
+    async with database.session() as db:
+        st = await trainer.load_json(db, PLAN_STATE)
+        st.update(day=local.date().isoformat(), curve=hour_curve(days), days=len(days))
+        await trainer.save_json(db, PLAN_STATE, st)
+    logger.info("watch_face: plan curve refreshed (%d days)", len(days))
+    return True
+
+
+async def _refresh_guarded(now: datetime) -> None:
+    try:
+        await refresh_curve(now)
+    except Exception:
+        logger.exception("watch_face: plan curve failed")
+    finally:
+        _plan_try["running"] = False
+
+
+async def plan_part(db, now: datetime) -> dict:
+    """{'sp': plan today, 'se': expected by now}; starts the daily curve
+    refresh in the background when today's curve is not there yet."""
+    from app.core import trainer, travelon
+    local = now.astimezone(ZoneInfo(settings.tz_name))
+    st = await trainer.load_json(db, PLAN_STATE)
+    fresh = st.get("day") == local.date().isoformat()
+    mono = time.monotonic()
+    if (not fresh and travelon.configured() and not _plan_try["running"]
+            and (_plan_try["at"] == 0.0 or mono - _plan_try["at"] > PLAN_RETRY_SEC)):
+        _plan_try.update(at=mono, running=True)
+        _spawn(_refresh_guarded(now))
+    plan, exp = plan_numbers(st.get("curve") if fresh else None, st.get("fixed"),
+                             float(st.get("growth") or 1.0), local)
+    return {"sp": plan, "se": exp}
+
+
+async def set_plan(db, arg: str) -> str | None:
+    """`35` → fixed per day, `+15%` / `-10%` → growth over the typical day,
+    `auto` → the typical day. Returns an error text or None."""
+    from app.core import trainer
+    arg = (arg or "").strip().lower().replace(",", ".")
+    st = await trainer.load_json(db, PLAN_STATE)
+    if arg in ("auto", "авто"):
+        st.update(fixed=None, growth=1.0)
+    elif arg.endswith("%"):
+        try:
+            growth = 1.0 + float(arg[:-1]) / 100
+        except ValueError:
+            return "Не зрозумів відсоток. Приклад: /watch plan +15%"
+        if not GROWTH_MIN <= growth <= GROWTH_MAX:
+            return "Відсоток має бути від -50% до +200%."
+        st.update(fixed=None, growth=round(growth, 3))
+    elif arg.isdigit() and 0 < int(arg) <= FIXED_MAX:
+        st.update(fixed=int(arg))
+    else:
+        return ("Формат: /watch plan 35 (заявок на день) · /watch plan +15% "
+                "(до типового дня) · /watch plan auto")
+    await trainer.save_json(db, PLAN_STATE, st)
+    return None
+
+
+DOW_UA = ("понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота", "неділя")
+
+
+async def plan_text(db, now: datetime | None = None) -> str:
+    from app.core import trainer
+    now = now or datetime.now(timezone.utc)
+    local = now.astimezone(ZoneInfo(settings.tz_name))
+    part = await plan_part(db, now)
+    st = await trainer.load_json(db, PLAN_STATE)
+    fresh = st.get("day") == local.date().isoformat()
+    full = (st.get("curve") or [None] * 24)[23] if fresh else None
+    growth = float(st.get("growth") or 1.0)
+    if part["sp"] is None:
+        return ("📊 План заявок на сьогодні ще рахується (типовий день за "
+                f"{PLAN_WEEKS} тижні) — спитай за кілька хвилин.")
+    if st.get("fixed"):
+        how = "задано вручну"
+    else:
+        how = f"типовий {DOW_UA[local.weekday()]} за {st.get('days') or PLAN_WEEKS} тижні: {full:g}"
+        if abs(growth - 1.0) > 1e-9:
+            how += f" × {growth:g}"
+    lines = [f"📊 <b>План заявок на сьогодні: {part['sp']}</b> ({how})"]
+    if part["se"] is not None:
+        lines.append(f"На {local.strftime('%H:%M')} за графіком мало б бути {part['se']}.")
+    lines.append("Змінити: /watch plan 35 · /watch plan +15% · /watch plan auto")
+    return "\n".join(lines)
+
+
 # ---------- snapshot ----------
 
 async def snapshot(db, user_id: int, now: datetime | None = None) -> dict:
@@ -203,14 +388,22 @@ async def snapshot(db, user_id: int, now: datetime | None = None) -> dict:
                 _cache["verdict"] = await verdict_part(db, user_id)
             except Exception:
                 logger.exception("watch_face: verdict failed")
-                _cache["verdict"] = {"tier": None, "plan": None, "bb": None}
+                _cache["verdict"] = dict(_NO_NIGHT)
             _cache["verdict_at"] = mono
         if _cache["sales_at"] == 0.0 or mono - _cache["sales_at"] > SALES_SECONDS:
             _cache["sales"] = await sales_part(now)
             _cache["sales_at"] = mono
         v, s = _cache["verdict"], _cache["sales"]
+    try:
+        p = await plan_part(db, now)
+    except Exception:
+        logger.exception("watch_face: plan failed")
+        p = {"sp": None, "se": None}
     local = now.astimezone(ZoneInfo(settings.tz_name))
     return {"v": SCHEMA, "at": local.strftime("%H:%M"),
+            "koff": int(local.utcoffset().total_seconds()),
             "tier": v["tier"], "plan": v["plan"], "bb": v["bb"],
+            "hl": v["hl"], "fl": v["fl"],
             "n": s["n"] if s else None, "prev": s["prev"] if s else None,
-            "eur": s["eur"] if s else None}
+            "eur": s["eur"] if s else None,
+            "sp": p["sp"] if s else None, "se": p["se"] if s else None}
