@@ -77,7 +77,7 @@ _SYSTEM = """Ти — DAN.OS, персональна AI-операційна с�
   «напиши лист на adresa@… з текстом …», /reply, /goal, /habit)."""
 
 
-# Adaptive thinking counts against max_tokens (Opus 5.5 always thinks), so
+# Adaptive thinking counts against max_tokens (Opus 5.5 and 5.6 always think), so
 # every adaptive-thinking call gets this much headroom on top of the reply.
 THINKING_HEADROOM = 4000
 

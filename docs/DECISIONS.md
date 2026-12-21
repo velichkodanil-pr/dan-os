@@ -2,6 +2,17 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-21 — Chat engine on Claude Opus 5.6
+
+Owner request (21.12, «вийшли Опус і Сонет 5.6 … давай поміняємо»):
+`CHAT_MODEL=claude-opus-5-6` in Railway and as the code default (was
+`claude-opus-5-5`).
+
+- Same price ($4/$20, cache read $0.20) and same request surface: always
+  adaptive thinking, `THINKING_HEADROOM` stays. `CHAT_EFFORT` stays `high`.
+- Opus 5.6 is served only to organizations with 30-day data retention.
+- Rollback without a commit: `CHAT_MODEL=claude-opus-5-5`.
+
 ## 2026-12-21 — R18.2 watch orders = dashboard «Заявки»
 
 - Owner report (21.12): watch 32, dashboard 23 + 6 cancellations. One number

@@ -26,9 +26,11 @@ M = 1_000_000
 # $/MTok: input, output, cache read, cache write (5 min). Prefix-matched,
 # longest prefix wins. Source: platform.claude.com pricing, 2026-11.
 PRICES: dict[str, tuple[float, float, float, float]] = {
+    "claude-opus-5-6": (4.0, 20.0, 0.20, 5.0),
     "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0),
     "claude-opus-5": (5.0, 25.0, 0.50, 6.25),
     "claude-opus-4": (5.0, 25.0, 0.50, 6.25),
+    "claude-sonnet-5-6": (2.0, 10.0, 0.10, 2.5),
     "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5),
     "claude-sonnet-5": (2.0, 10.0, 0.20, 2.5),
     "claude-sonnet-4": (3.0, 15.0, 0.30, 3.75),
@@ -271,6 +273,6 @@ async def report(db, days: int = 7) -> str:
             lines.append(f"• {when} {html.escape(label(r.feature))}, {html.escape(short_model(r.model))}: "
                          f"in {tok(r.input_tokens + r.cache_read + r.cache_write)} / "
                          f"out {tok(r.output_tokens)} → {money(r.cost_usd)}")
-    lines.append("\n<i>Ціни — прайс Claude API (Opus 5.5 $4/$20 за 1M, Haiku 5.5 $0.10/$0.50); "
+    lines.append("\n<i>Ціни — прайс Claude API (Opus 5.6 $4/$20 за 1M, Haiku 5.5 $0.10/$0.50); "
                  "аудіо OpenAI — приблизно (≈). Вихідні токени включають «обдумування».</i>")
     return "\n".join(lines)
