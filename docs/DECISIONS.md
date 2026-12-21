@@ -2,6 +2,31 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-21 — R18.1 watch face v2
+
+- Owner ask (21.12): steps, heart rate, a half-ring whose colour is the
+  health state and whose length is Body Battery, sales plan-fact, outside
+  temperature; «не стримуйся» for more.
+- There is no sales plan anywhere in the system. Default plan for a day =
+  the average of the last 4 same weekdays (new sales, the digest's
+  definition) × growth (1.0); the owner can fix a number or a growth
+  percent with `/watch plan`. «Expected by now» follows the same days'
+  hour-by-hour curve, so the colour of the right half-ring means «on pace»,
+  not «day finished». Only 24 averaged counts are stored
+  (`app_state["watch_face_plan"]`).
+- The left half-ring's colour is the health tier, not only the training
+  verdict: an active doctor's signal makes it yellow (P2) or red (P1); the
+  watch shows only the count («ЛІКАР 2»), the texts stay in `/doctor`.
+- Heart rate, steps, weather and Body Battery are read on the watch; the
+  server is not asked for anything the watch already knows. Weather is
+  Garmin's own (the phone's location), so it follows him when he travels.
+- Kyiv time is shown only when the watch's zone differs from Kyiv's; the
+  server sends Kyiv's UTC offset (`koff`) because Connect IQ has no tz
+  database. The DAN.OS schedule itself stays on Kyiv time.
+- The curve refresh is lazy (first watch request of the day) and runs in
+  the background: four day-sized report fetches must not delay the answer
+  to the watch (Connect IQ's background service has ~30 s).
+
 ## 2026-12-20 — R18 fenix 7 watch face
 
 - Owner ask (20.12, «давай зараз»): his own watch face with the day's

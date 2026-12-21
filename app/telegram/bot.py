@@ -617,7 +617,8 @@ async def cmd_garmin_code(message: Message) -> None:
 @router.message(Command("watch"))
 async def cmd_watch(message: Message) -> None:
     """R18: pair the fenix 7 watch face — `/watch 123456` with the code the
-    face shows; `/watch off` cuts it off; `/watch` alone says the state."""
+    face shows; `/watch off` cuts it off; `/watch plan …` shows / sets the
+    day's sales plan for the plan-fact arc; `/watch` alone says the state."""
     if not _is_owner(message):
         return
     from app.core import audit as audit_mod, watch_face
@@ -630,6 +631,18 @@ async def cmd_watch(message: Message) -> None:
             await db.commit()
             await message.answer("🔒 Годинник відключено — циферблат більше не "
                                  "отримує даних." if had else "Годинник і так не підключений.")
+            return
+        if args and args[0].lower() in ("plan", "план"):
+            if len(args) > 1:
+                err = await watch_face.set_plan(db, args[1])
+                if err:
+                    await message.answer(err)
+                    return
+                await audit_mod.audit(db, actor="owner", action="watch.plan.set",
+                                      resource_type="watch_face")
+                await db.commit()
+            text = await watch_face.plan_text(db)
+            await send_html(bot_instance, message.chat.id, text)
             return
         if args and args[0].isdigit():
             ok = await watch_face.confirm_pairing(db, args[0])
@@ -646,6 +659,7 @@ async def cmd_watch(message: Message) -> None:
     await message.answer(
         ("⌚ Циферблат підключено." if when else "⌚ Циферблат ще не підключено.")
         + "\nПідключити: на циферблаті DAN.OS внизу код з 6 цифр → /watch 123456."
+        "\nПлан заявок на день: /watch plan [35 | +15% | auto]"
         "\nВідключити: /watch off")
 
 
@@ -2845,7 +2859,7 @@ _COMMAND_HELP = (
     "/drive_all · /kb_security_scan · /kb_quarantine\n"
     "<b>Пошта й календар:</b> /reply · /accounts · /connect_google\n"
     "<b>Бізнес:</b> /travelon · /bookings · /order · /travelon_sync\n"
-    "<b>Годинник:</b> /watch [код | off] — циферблат fenix\n"
+    "<b>Годинник:</b> /watch [код | plan | off] — циферблат fenix\n"
     "<b>Інше:</b> /app · /voice · /start"
 )
 # Names people reach for that are HTTP endpoints of the service, not commands

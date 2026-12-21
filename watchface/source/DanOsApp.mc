@@ -1,7 +1,7 @@
 // DAN.OS watch face for the fenix 7 Solar (R18).
 // The background service fetches /watch/face through the phone every 15 min;
-// the view draws the time, the day's verdict as the colour of the outer ring,
-// the live Body Battery and Travelon sales for today.
+// the view draws the time, the day's verdict, a health / Body Battery
+// half-ring, a sales plan-fact half-ring, heart rate, steps and the weather.
 
 import Toybox.Application;
 import Toybox.Background;
@@ -26,9 +26,12 @@ class DanOsApp extends Application.AppBase {
 
     function getInitialView() {
         if (SAMPLE) {
-            Application.Storage.setValue("face", {"v" => 1, "at" => "15:40", "tier" => 1,
-                "plan" => "easy", "bb" => 77, "n" => 23, "prev" => 19, "eur" => 41200});
+            Application.Storage.setValue("face", {"v" => 2, "at" => "15:40", "koff" => 7200,
+                "tier" => 1, "plan" => "easy", "bb" => 77, "hl" => 1, "fl" => 0,
+                "n" => 23, "prev" => 19, "eur" => 41200, "sp" => 30, "se" => 21});
             Application.Storage.setValue("faceAt", Time.now().value());
+            Application.Storage.deleteValue("pair");
+            return [new DanOsView()];      // the screenshot build never calls the server
         }
         ensureKey();
         schedule();

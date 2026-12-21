@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Build identity. One constant, updated per round — /health/live and /start
 # read it instead of carrying a hardcoded round number that goes stale.
 APP_VERSION = "r16"
-APP_RELEASE = ("R18 — циферблат fenix 7: вердикт дня, Body Battery, заявки Travelon")
+APP_RELEASE = ("R18.1 — циферблат v2: план-факт заявок, півкільце здоровʼя, пульс, кроки, погода")
 SCANNER_BUILD = 2   # app.core.secret_policy.SCANNER_VERSION, surfaced in /health
 
 
