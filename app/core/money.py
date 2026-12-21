@@ -695,16 +695,67 @@ def prev_period(today: date) -> tuple[date, date]:
     return first_prev, min(first_prev + timedelta(days=n - 1), last_prev)
 
 
-def balances_line(st: dict) -> str:
-    parts = []
-    for a in st.get("accounts") or []:
-        if a.get("type") == "jar" and not a.get("balance"):
+def _own(a: dict) -> int:
+    """Own money on an account: monobank's balance includes the credit limit."""
+    return int(a.get("balance") or 0) - int(a.get("credit") or 0)
+
+
+def _shown(st: dict) -> list[dict]:
+    """Accounts worth a line: UAH cards, then other currencies, then jars."""
+    out = [a for a in st.get("accounts") or []
+           if (a.get("type") == "jar" and a.get("balance"))
+           or (a.get("type") != "jar" and (_own(a) or a.get("credit")))]
+    return sorted(out, key=lambda a: (a.get("type") == "jar", a.get("cur") != UAH,
+                                      -abs(_own(a))))
+
+
+def in_uah(a: dict, rates: dict) -> int | None:
+    if a.get("cur") == UAH:
+        return _own(a)
+    rate = (rates or {}).get(str(a.get("cur")))
+    return round(_own(a) * rate) if rate else None
+
+
+def balances_total(st: dict) -> tuple[int, bool, bool]:
+    """(kopecks, converted, complete): own money everywhere minus credit debt,
+    foreign currency at monobank's rate."""
+    total, converted, complete = 0, False, True
+    for a in _shown(st):
+        v = in_uah(a, st.get("rates") or {})
+        if v is None:
+            complete = False
             continue
-        own = a["balance"] - (a.get("credit") or 0)
-        if a.get("type") != "jar" and not own and not a.get("credit"):
-            continue
-        parts.append(f"{account_name(a)} {fmt_uah(own, cur=a['cur'])}")
-    return " · ".join(parts[:6])
+        total += v
+        converted = converted or a.get("cur") != UAH
+    return total, converted, complete
+
+
+def balance_lines(st: dict) -> list[str]:
+    """Telegram HTML, one account per line, with the UAH total on top."""
+    from app.core.briefs import h
+    accs = _shown(st)
+    if not accs:
+        return []
+    rates = st.get("rates") or {}
+    total, converted, complete = balances_total(st)
+    debt = any(a.get("type") != "jar" and _own(a) < 0 for a in accs)
+    head = f"💰 <b>Разом: {'≈ ' if converted else ''}{fmt_uah(total)}</b>"
+    notes = [x for x in ("з мінусом боргу по кредитці" if debt else "",
+                         "без рахунків без курсу" if not complete else "") if x]
+    lines = [head + (f" ({', '.join(notes)})" if notes else "")]
+    for a in accs:
+        name = account_name(a)
+        name = name[:1].upper() + name[1:]
+        own, cur = _own(a), a.get("cur", UAH)
+        if a.get("type") != "jar" and own < 0:
+            body = (f"борг {fmt_uah(-own, cur=cur)} · вільно "
+                    f"{fmt_uah(a['balance'], cur=cur)} з {fmt_uah(a['credit'], cur=cur)}")
+        else:
+            body = fmt_uah(own, cur=cur)
+            if cur != UAH and (v := in_uah(a, rates)) is not None:
+                body += f" ≈ {fmt_uah(v)}"
+        lines.append(f"• {h(name)}: {body}")
+    return lines
 
 
 async def brief_block(db, user_id: int, today: date | None = None) -> str | None:
@@ -746,9 +797,7 @@ async def brief_block(db, user_id: int, today: date | None = None) -> str | None
         mark = "🟢" if used <= pace + 0.05 else "🟡" if used <= 1 else "🔴"
         lines.append(f"{mark} Бюджет: {round(used * 100)}% з {fmt_uah(budget * 100)} "
                      f"(минуло {round(pace * 100)}% місяця)")
-    bal = balances_line(st)
-    if bal:
-        lines.append("Баланс: " + h(bal))
+    lines += balance_lines(st)
     return "\n".join(lines)
 
 
@@ -837,10 +886,13 @@ async def query(db, user_id: int, args: dict) -> dict:
                    **({"hold": True} if o.hold else {}),
                    "card": account_name(_acc(st, o.account_id) or {})}
                   for o in ops],
-        "balances": [{"account": account_name(a),
-                      "own": round((a["balance"] - (a.get("credit") or 0)) / 100),
-                      "currency": CUR_SIGN.get(a["cur"], a["cur"])}
-                     for a in st.get("accounts") or []],
+        "balances": [{"account": account_name(a), "own": round(_own(a) / 100),
+                      "currency": CUR_SIGN.get(a["cur"], a["cur"]),
+                      **({"credit_limit": round(a["credit"] / 100)} if a.get("credit") else {}),
+                      **({"own_uah": round(v / 100)} if a["cur"] != UAH and
+                         (v := in_uah(a, st.get("rates") or {})) is not None else {})}
+                     for a in _shown(st)],
+        "balances_total_uah": round(balances_total(st)[0] / 100),
     }
 
 
@@ -853,9 +905,7 @@ async def overview_text(db, user_id: int) -> str:
     n, first = (await db.execute(select(func.count(), func.min(T.day)).where(
         T.user_id == user_id))).one()
     lines = ["💳 <b>Гроші · monobank</b>"]
-    bal = balances_line(st)
-    if bal:
-        lines.append("Баланс: " + h(bal))
+    lines += balance_lines(st)
     m = await totals(db, user_id, today.replace(day=1), today)
     lines.append(f"\n<b>{today.strftime('%m.%Y')}</b>: витрати {fmt_uah(m['spend'])}, "
                  f"надходження {fmt_uah(m['income'])}")
