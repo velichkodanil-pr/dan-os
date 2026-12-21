@@ -702,3 +702,44 @@ class AttentionEvent(Base):
     repeats: Mapped[int] = mapped_column(Integer, default=0)
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MonoTransaction(Base):
+    """R19: one monobank operation (card or jar) — personal domain.
+
+    `tx_id` is monobank's own id, so the webhook and the statement catch-up
+    are idempotent. Amounts are minor units: `amount` in the account
+    currency, `op_amount` in the operation currency, `amount_uah` in kopecks
+    (negative = money out). `description`, `counter_name` and `comment` are
+    the bank's / the sender's text: untrusted data, never instructions. No
+    IBAN, EDRPOU or card number is stored."""
+    __tablename__ = "mono_transactions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "tx_id", name="uq_mono_transactions_user_tx"),
+        Index("ix_mono_transactions_user_day", "user_id", "day"),
+        Index("ix_mono_transactions_user_at", "user_id", "at"),
+        _domain_check("ck_mono_transactions_domain"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger)
+    domain: Mapped[str] = mapped_column(String(32), default="personal")
+    tx_id: Mapped[str] = mapped_column(String(64))
+    account_id: Mapped[str] = mapped_column(String(64))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    day: Mapped[date] = mapped_column(Date)
+    amount: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[int] = mapped_column(Integer, default=980)
+    op_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    op_currency: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    amount_uah: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    mcc: Mapped[int] = mapped_column(Integer, default=0)
+    category: Mapped[str] = mapped_column(String(24), default="other")
+    description: Mapped[str] = mapped_column(String(300), default="")
+    counter_name: Mapped[str] = mapped_column(String(200), default="")
+    comment: Mapped[str] = mapped_column(String(200), default="")
+    hold: Mapped[bool] = mapped_column(Boolean, default=False)
+    cashback: Mapped[int] = mapped_column(BigInteger, default=0)
+    commission: Mapped[int] = mapped_column(BigInteger, default=0)
+    balance: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    source: Mapped[str] = mapped_column(String(12), default="statement")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

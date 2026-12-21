@@ -60,6 +60,15 @@ async def send_brief(user_id: int) -> None:
             sections.append("\n🏠 <b>Особисте</b> · " + card)
     except Exception:
         logger.exception("brief: health card failed")
+    try:   # R19: monobank — yesterday, month to date, budget, balances
+        from app.core import money
+        if money.configured():
+            async with database.session() as db:
+                block = await money.brief_block(db, user_id)
+            if block:
+                sections.append("\n🏠 <b>Особисте</b> · " + block)
+    except Exception:
+        logger.exception("brief: money block failed")
     for dom in Domain:
         async with database.session() as db:
             today_data = await orch.today(db, user_id=user_id, domain=dom)
@@ -536,6 +545,46 @@ async def _at_callback(cb: CallbackQuery, parts: list[str]) -> None:
         pass
 
 
+@router.message(Command("money"))
+async def cmd_money(message: Message) -> None:
+    """R19: monobank — overview; «/money ops», «/money sync», «/money budget N»."""
+    if not _is_owner(message):
+        return
+    from app.core import money
+    args = (message.text or "").split(maxsplit=2)[1:]
+    if not money.configured():
+        await message.answer(
+            "💳 monobank не підключено. Візьми токен на api.monobank.ua (вхід через "
+            "QR у застосунку mono) і сам встав його в Railway → dan-os → Variables "
+            "як MONO_TOKEN. У чат токен не надсилай. Далі все підтягнеться саме: "
+            "вебхук, історія за 90 днів, бриф, сповіщення на годинник.")
+        return
+    owner = message.from_user.id
+    sub = args[0].lower() if args else ""
+    async with database.session() as db:
+        if sub == "ops":
+            n = int(args[1]) if len(args) > 1 and args[1].isdigit() else 20
+            await send_html(bot_instance, message.chat.id,
+                            await money.ops_text(db, owner, max(1, min(50, n))))
+            return
+        if sub == "sync":
+            await money.resync(db)
+            await message.answer("⏳ Перечитаю останні 3 дні й баланс — monobank дає "
+                                 "один запит на хвилину, тож кілька хвилин.")
+            return
+        if sub == "budget":
+            val = await money.set_budget(db, args[1] if len(args) > 1 else "")
+            if val is None:
+                await message.answer("Формат: /money budget 60000 (гривень на місяць) "
+                                     "або /money budget off")
+            else:
+                await message.answer(f"✅ Бюджет місяця: {val} ₴" if val else
+                                     "✅ Бюджет вимкнено")
+            return
+        await send_html(bot_instance, message.chat.id,
+                        await money.overview_text(db, owner))
+
+
 @router.message(Command("garmin"))
 async def cmd_garmin(message: Message) -> None:
     """R16: Garmin connection status; «/garmin sync» pulls now."""
@@ -907,6 +956,8 @@ async def cmd_start(message: Message) -> None:
         "• /app — міні-застосунок: сьогодні, підтвердження, пам'ять 📱\n"
         "• /goal і /habit — цілі та звички (тренер) · /goals · /habits\n"
         "• /english — англійська 🇬🇧: щоденна сесія ~12 хв, розмовна практика й план на 12 тижнів (домен 🏠 Особисте)\n"
+        "• /money — гроші 💳 з карток monobank: баланс, витрати по категоріях, бюджет; "
+        "просто питай «скільки я витратив на ресторани в грудні»\n"
         "• /travelon — пульс TravelON 🧳 · «заявка 59266» чи /order — картка заявки\n"
         "• /bookings — дайджест заявок за сьогодні (/bookings 24 — за добу); "
         "сам приходить о 12, 15, 18, 21 і 00\n"

@@ -1,5 +1,28 @@
 # NEXT — the one authorized round
 
+## Round 19 — money from monobank (CURRENT)
+
+Owner steps:
+
+1. api.monobank.ua → sign in with the QR from the mono app → copy the token.
+   Railway → dan-os → Variables: `MONO_TOKEN` = that token (never in chat).
+   Optional: `MONEY_MCP_KEY` = a random string ≥ 24 chars (1Password
+   generator) to turn on the MCP endpoint for Claude.
+2. Within ~1 min Railway logs: `money: accounts refreshed (N)`, then
+   `money: webhook registered`; over the next minutes `money: statement
+   stored …` (90 days, one request a minute: ~3 per card).
+3. `/money` → balances, month by category, last operations, «✅ миттєво
+   (вебхук)». `/money budget 60000` sets the month budget.
+4. A purchase ≥ 5 000 ₴ → «💳 −… · …» on the pager (watch); ≥ 10 000 ₴ in →
+   «💰 +…»; a new place ≥ 2 000 ₴, 4 debits in 15 min, crypto / betting →
+   «⚠️ Перевір» (P0, rings at night). Tune with `MONO_*_UAH` or 🔕 / ⏸.
+5. Next morning the brief has «💳 Гроші»: yesterday, month to date against
+   the same days of last month, budget, balances.
+6. Ask the bot «скільки я витратив на ресторани в грудні» (domain personal).
+7. Claude: Settings → Connectors → Add custom connector → URL
+   `https://dan-os-production.up.railway.app/mcp/money/<MONEY_MCP_KEY>`.
+8. Logs: no `money: … failed`; `money: 429` now and then is normal.
+
 ## Round 18.1 — watch face v2 (CURRENT)
 
 1. Railway logs after deploy: `watch_face: plan curve refreshed (N days)`

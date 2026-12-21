@@ -18,6 +18,7 @@ from app.core.domains import ALLOWED_DOMAINS, label as domain_label
 from app.telegram import bot as botmod
 from app.telegram.bot import router as telegram_router
 from app.telegram.safe_send import send_html
+from app.webapp.money_routes import router as money_router
 from app.webapp.routes import router as webapp_router
 
 def _log_handlers() -> list[logging.Handler]:
@@ -36,6 +37,23 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("dan_os")
+
+
+class _RedactSecretPaths(logging.Filter):
+    """R19: the monobank webhook and the money MCP endpoint carry their secret
+    in the PATH — uvicorn's access log must never print it."""
+    PREFIXES = ("/mono/hook/", "/mcp/money/")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            for pre in self.PREFIXES:
+                if args[2].startswith(pre):
+                    record.args = args[:2] + (pre + "***",) + args[3:]
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_RedactSecretPaths())
 
 WEBHOOK_PATH = "/telegram/webhook"
 
@@ -160,6 +178,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="DAN.OS", lifespan=lifespan)
 app.include_router(webapp_router)
+app.include_router(money_router)
 
 
 @app.get("/health/live")
