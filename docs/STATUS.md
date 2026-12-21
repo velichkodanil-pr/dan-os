@@ -23,7 +23,7 @@ balances from client-info, rates from /bank/currency. Pager alerts
 `money.big` (P1), `money.income` (P1), `money.suspicious` (P0). Morning
 brief «💳 Гроші». `/money`, `/money ops`, `/money sync`, `/money budget N`.
 Chat tool `money_mono` (personal only) and MCP `/mcp/money/<MONEY_MCP_KEY>`
-(tools `money_overview`, `money_query`). Tests `tests/test_r19_money.py` (13).
+(tools `money_overview`, `money_query`). Tests `tests/test_r19_money.py` (18, incl. the Codex review fixes of #7: a failed statement window stays queued, a settled hold takes the final amount, state writes are serialized, the last-month comparison is clamped, the chat tool trims operations instead of failing).
 
 ## R18.1 — watch face v2 (plan-fact, health half-ring, HR, steps, weather): CODE COMPLETE 2026-12-21
 

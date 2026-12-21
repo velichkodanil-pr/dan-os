@@ -541,7 +541,24 @@ async def _t_money_mono(db, user_id, domain, args):
         return dict(_PERSONAL_WRONG_DOMAIN)
     if not money.configured():
         return {"note": "monobank не підключено: потрібна змінна MONO_TOKEN у Railway. /money"}
-    return await money.query(db, user_id, args)
+    return fit_items(await money.query(db, user_id, args),
+                     _PAYLOAD_LIMITS["money_mono"] - 300)
+
+
+def fit_items(out: dict, budget: int) -> dict:
+    """Keep a money result under budget by dropping the OLDEST operations
+    (then the smallest groups) instead of losing the whole answer."""
+    def size():
+        return len(json.dumps(out, ensure_ascii=False, default=str))
+    items = out.get("items") or []
+    while items and size() > budget:
+        items.pop()
+        out["items_trimmed"] = True
+    groups = out.get("groups") or []
+    while len(groups) > 5 and size() > budget:
+        groups.pop()
+        out["groups_trimmed"] = True
+    return out
 
 
 _EXECUTORS = {"home_power": _t_home_power,

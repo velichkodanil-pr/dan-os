@@ -374,6 +374,12 @@ async def save_state(db, st: dict) -> None:
     await db.commit()
 
 
+# Every read-modify-write of mono_state goes under this lock: the tick holds
+# its snapshot across a monobank call, and /money budget, /money sync or a
+# webhook must not be overwritten by that older snapshot (one process).
+_state_lock = asyncio.Lock()
+
+
 def _acc(st: dict, account_id: str) -> dict | None:
     return next((a for a in st.get("accounts") or [] if a.get("id") == account_id), None)
 
@@ -406,6 +412,9 @@ async def _call(method: str, path: str, body: dict | None = None, auth: bool = T
 
 # ---------- storing ----------
 
+SETTLE_FIELDS = ("hold", "amount", "currency", "op_amount", "op_currency",
+                 "amount_uah", "mcc", "description", "cashback", "commission")
+
 async def store(db, user_id: int, rows: list[dict], source: str) -> list[dict]:
     """Insert new operations (idempotent on tx_id); a hold that settles is
     updated in place. Returns only the rows that were NEW."""
@@ -419,10 +428,13 @@ async def store(db, user_id: int, rows: list[dict], source: str) -> list[dict]:
     new = []
     for r in rows:
         old = have.get(r["tx_id"])
-        if old is not None:
-            old.hold = r["hold"]
+        if old is not None:          # a hold settles: the bank's numbers win
+            for f in SETTLE_FIELDS:
+                setattr(old, f, r[f])
             if r.get("balance") is not None:
                 old.balance = r["balance"]
+            if old.category != INTERNAL.key:
+                old.category = r["category"]
             continue
         if r["tx_id"] in {n["tx_id"] for n in new}:
             continue
@@ -491,7 +503,7 @@ async def handle_webhook(payload: dict) -> int:
     account = str(data.get("account") or "")
     item = data.get("statementItem") or {}
     user_id = int(settings.owner_telegram_id)
-    async with database.session() as db:
+    async with _state_lock, database.session() as db:
         st = await load_state(db)
         acc = _acc(st, account)
         row = parse_item(account, acc.get("cur") if acc else None, item, st.get("rates") or {})
@@ -563,7 +575,7 @@ async def tick(now: datetime | None = None) -> str | None:
         return None
     now = now or datetime.now(timezone.utc)
     user_id = int(settings.owner_telegram_id)
-    async with database.session() as db:
+    async with _state_lock, database.session() as db:
         st = await load_state(db)
         step = next_step(st, now)
         if step is None:
@@ -621,19 +633,23 @@ async def _run_step(db, user_id: int, st: dict, step: str, now: datetime) -> Non
 
 
 async def _statement(db, user_id: int, st: dict, now: datetime) -> None:
-    aid, lo, hi = st["queue"].pop(0)
+    """The head window leaves the queue only once it is stored: a 429, an HTTP
+    error or a timeout keeps it for the next minute (never a silent hole)."""
+    aid, lo, hi = st["queue"][0]
     acc = _acc(st, aid)
     if acc is None:
+        st["queue"].pop(0)
         return
     items = await _call("GET", f"/personal/statement/{aid}/{lo}/{hi}")
     items = items if isinstance(items, list) else []
     rows = [r for it in items
             if (r := parse_item(aid, acc.get("cur"), it, st.get("rates") or {}))]
+    new = await store(db, user_id, rows, "statement")
+    st["queue"].pop(0)
     if len(items) >= PAGE_MAX and rows:     # a full page: the older part is next
         oldest = min(int(r["at"].timestamp()) for r in rows)
         if oldest > lo:
             st["queue"].insert(0, [aid, lo, oldest])
-    new = await store(db, user_id, rows, "statement")
     synced = st.setdefault("synced", {})
     first_fill = aid not in synced      # the back-fill never pages
     synced[aid] = max(int(synced.get(aid) or 0), hi)
@@ -670,10 +686,13 @@ def pct_change(cur: int, prev: int) -> int | None:
     return round((cur - prev) * 100 / prev)
 
 
-def same_days_last_month(today: date) -> tuple[date, date]:
+def prev_period(today: date) -> tuple[date, date]:
+    """The same days of last month as «month to date» (1 … yesterday), both
+    ends inclusive; the end is clamped to the last day of a shorter month."""
     first_prev = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
     last_prev = today.replace(day=1) - timedelta(days=1)
-    return first_prev, min(first_prev.replace(day=min(today.day, last_prev.day)), last_prev)
+    n = max(today.day - 1, 1)
+    return first_prev, min(first_prev + timedelta(days=n - 1), last_prev)
 
 
 def balances_line(st: dict) -> str:
@@ -703,9 +722,8 @@ async def brief_block(db, user_id: int, today: date | None = None) -> str | None
     yd = await totals(db, user_id, y, y)
     mtd = await totals(db, user_id, today.replace(day=1), y) if today.day > 1 else \
         {"spend": 0, "income": 0, "cats": []}
-    p1, p2 = same_days_last_month(today)
-    prev = await totals(db, user_id, p1, p2 - timedelta(days=1)) if today.day > 1 else \
-        {"spend": 0}
+    p1, p2 = prev_period(today)
+    prev = await totals(db, user_id, p1, p2) if today.day > 1 else {"spend": 0}
     lines = ["💳 <b>Гроші</b>"]
     top = ", ".join(f"{CAT_BY_KEY.get(c, OTHER).label.lower()} {fmt_uah(s)}"
                     for c, s, _ in yd["cats"][:3])
@@ -897,14 +915,20 @@ async def set_budget(db, raw: str) -> int | None:
         val = int(s)
     else:
         return None
-    st = await load_state(db)
-    st["budget"] = val
-    await save_state(db, st)
+    async with _state_lock:
+        st = await load_state(db)
+        st["budget"] = val
+        await save_state(db, st)
     return val
 
 
 async def resync(db, days: int = 3) -> None:
     """`/money sync`: re-read the last days and refresh accounts next."""
+    async with _state_lock:
+        await _resync(db, days)
+
+
+async def _resync(db, days: int) -> None:
     st = await load_state(db)
     now = datetime.now(timezone.utc)
     st["synced"] = {a["id"]: int((now - timedelta(days=days)).timestamp())

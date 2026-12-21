@@ -328,3 +328,73 @@ def test_access_log_redacts_secret_paths():
                              ("1.2.3.4", "GET", "/health/live", "1.1", 200), None)
     _RedactSecretPaths().filter(rec2)
     assert "/health/live" in rec2.getMessage()
+
+
+# review fixes (Codex on #7)
+
+async def test_failed_window_stays_in_queue(db, mono_on, monkeypatch):
+    st = {"accounts": [{"id": "a1", "type": "black", "cur": 980}],
+          "accounts_at": NOW.isoformat(), "rates_at": NOW.isoformat(),
+          "hook_url": __import__("hashlib").sha256(money.hook_url().encode()).hexdigest(),
+          "catchup_at": NOW.isoformat(), "synced": {"a1": 1},
+          "queue": [["a1", 100, 200], ["a1", 0, 100]]}
+    await money.save_state(db, st)
+
+    async def boom(*a, **k):
+        raise httpx.ReadTimeout("t")
+    monkeypatch.setattr(money, "_call", boom)
+    assert await money.tick(NOW) == "statement"
+    assert (await money.load_state(db))["queue"] == [["a1", 100, 200], ["a1", 0, 100]]
+
+    async def ok(*a, **k):
+        return []
+    monkeypatch.setattr(money, "_call", ok)
+    assert await money.tick(NOW + timedelta(seconds=62)) == "statement"
+    assert (await money.load_state(db))["queue"] == [["a1", 0, 100]]
+
+
+async def test_settled_hold_takes_final_amount(db, mono_on):
+    await money.store(db, UID, [_row(60, -10000, hold=True, desc="АЗС")], "webhook")
+    await money.store(db, UID, [_row(60, -12550, hold=False, desc="АЗС")], "statement")
+    row = (await db.execute(select(MonoTransaction))).scalars().one()
+    assert (row.hold, row.amount, row.amount_uah) == (False, -12550, -12550)
+
+
+async def test_budget_survives_a_tick_in_flight(db, mono_on, monkeypatch):
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow(method, path, body=None, auth=True):
+        started.set()
+        await release.wait()
+        return {"accounts": [], "jars": []}
+    monkeypatch.setattr(money, "_call", slow)
+    t = asyncio.create_task(money.tick(NOW))
+    await started.wait()
+    b = asyncio.create_task(money.set_budget(db, "30000"))
+    await asyncio.sleep(0.05)
+    release.set()
+    await t
+    assert await b == 30000
+    from app import db as database
+    async with database.session() as s2:
+        assert (await money.load_state(s2))["budget"] == 30000
+
+
+def test_prev_period():
+    assert money.prev_period(date(2026, 12, 21)) == (date(2026, 11, 1), date(2026, 11, 20))
+    assert money.prev_period(date(2027, 3, 29)) == (date(2027, 2, 1), date(2027, 2, 28))
+    assert money.prev_period(date(2027, 3, 31)) == (date(2027, 2, 1), date(2027, 2, 28))
+    assert money.prev_period(date(2027, 1, 2)) == (date(2026, 12, 1), date(2026, 12, 1))
+
+
+async def test_chat_tool_trims_items_not_answer(db, mono_on):
+    rows = [_row(100 + i, -1000 - i, desc=f"Магазин з дуже довгою назвою номер {i:03d} " * 2,
+                 t=NOW - timedelta(minutes=i)) for i in range(100)]
+    await money.store(db, UID, rows, "statement")
+    out = json.loads(await chat_tools.run_tool(
+        db, UID, "personal", "money_mono",
+        {"date_from": "01.12.2026", "date_to": "31.12.2026", "limit": 100,
+         "group_by": "merchant"}))
+    assert "error" not in out and out["operations"] == 100
+    assert out.get("items_trimmed") and 0 < len(out["items"]) < 100
+    assert out["items"][0]["description"].endswith("000")   # newest kept
