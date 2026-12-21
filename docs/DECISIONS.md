@@ -2,6 +2,16 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-21 — R18.2 watch orders = dashboard «Заявки»
+
+- Owner report (21.12): watch 32, dashboard 23 + 6 cancellations. One number
+  for «orders» across DAN.OS surfaces that he compares side by side: the
+  dashboard's. The watch now counts booked orders with a hotel country
+  (dashboard-travelon `analytics.agg`); the R8.1 digest keeps its own wider
+  «new sales» definition for now (it lists cancellations separately).
+- Not confirmed is read from the current status only (the report has no
+  status history); cancellations use `cancellation-date`.
+
 ## 2026-12-21 — R19 money (monobank)
 
 - Owner ask (21.12, «так, давай розробляй»): of five ideas — 1 money in the

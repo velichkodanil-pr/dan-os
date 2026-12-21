@@ -96,6 +96,18 @@ class FeedOrder:
             self.cancel_reason.lower() in REBOOK_REASONS)
 
     @property
+    def not_confirmed(self) -> bool:
+        """«Not confirmed» — refused by the supplier, not a booking."""
+        low = (self.status or "").lower()
+        return "not confirmed" in low or "не підтвердж" in low or "не подтвержд" in low
+
+    @property
+    def has_country(self) -> bool:
+        """A hotel country; ticket-only / insurance-only orders have none (their
+        `country` is empty or the «✈️ charter» stand-in)."""
+        return bool(self.country) and not self.country.startswith("✈️")
+
+    @property
     def approx_eur(self) -> float | None:
         k = _TO_EUR.get(self.currency.upper())
         return None if k is None or self.gross is None else self.gross * k

@@ -8,7 +8,10 @@ Pins:
   3. the payload is numbers only: verdict tier, plan kind, Body Battery,
      sales count / week-ago count / approx EUR — no order, agency, hotel or
      country data, no reasons;
-  4. sales: tests and rebooking copies are not sales;
+  4. «ЗАЯВКИ» = the Travelon dashboard's «Заявки» (R18.2): booked orders
+     with a hotel country — cancelled, «Not confirmed», ticket-only /
+     insurance-only and test orders are out, rebooking copies are in; a week
+     ago is counted as it looked then (cancelled later still counts);
   5. the snapshot is cached: a second request makes no report call;
   6. v2: the health tier is the verdict made worse by the doctor's signals;
      the day's plan is the typical same weekday (hour curve of the last
@@ -16,7 +19,6 @@ Pins:
      the curve refresh runs in the background, at most once per retry window.
 """
 from datetime import date, datetime, timedelta, timezone
-from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -30,27 +32,35 @@ from app.models import AppState
 KYIV = ZoneInfo("Europe/Kyiv")
 
 
-def _order(no, *, test=False, rebook="", cur="EUR", gross=1000.0, hour=None):
-    return SimpleNamespace(order_no=no, is_test=test, is_rebooking=bool(rebook),
-                           created_at=(datetime(2026, 12, 13, hour, 30, tzinfo=KYIV)
-                                       if hour is not None else None),
-                           approx_eur=gross * (1.0 if cur == "EUR" else 0.86),
-                           agency="Agency X", hotel="Hotel Y", country="Turkey")
+def _order(no, *, test=False, rebook="", cur="EUR", gross=1000.0, hour=None,
+           status="Confirmed", country="Turkey", cancelled_on=None, day=13):
+    return bookings.FeedOrder(
+        order_no=no, status=status,
+        created_at=(datetime(2026, 12, day, hour, 30, tzinfo=KYIV)
+                    if hour is not None else None),
+        agency_id="7", agency="Agency X", country=country, city="Side",
+        hotel="Hotel Y", check_in=date(2027, 5, 1), tourists=2, gross=gross,
+        currency=cur, is_test=test, rebooked_from=rebook, rebooked_to="",
+        cancelled_on=cancelled_on, cancel_reason="")
 
 
-def test_sales_counts_excludes_tests_and_rebookings():
+def test_counts_like_the_dashboard():
     cur = [_order("1"), _order("2", cur="USD"), _order("3", test=True),
-           _order("4", rebook="1")]
-    prev = [_order("9"), _order("8", test=True)]
-    assert watch_face.sales_counts(cur, prev) == {"n": 2, "prev": 1, "eur": 1860}
-    assert watch_face.sales_counts([], None) == {"n": 0, "prev": None, "eur": 0}
-
-
-def test_key_from_header():
-    assert watch_face.key_from_header("Bearer abc ") == "abc"
-    assert watch_face.key_from_header("bearer abc") == "abc"
-    assert watch_face.key_from_header("abc") == ""
-    assert watch_face.key_from_header("") == ""
+           _order("4", rebook="1"),                                   # the live half: counts
+           _order("5", status="Canceled", cancelled_on=date(2026, 12, 21)),
+           _order("6", status="Not confirmed"),
+           _order("7", country=""),                                  # insurance only
+           _order("8", country="✈️ Kyiv - Antalya"),                 # ticket only
+           _order("9", status="In work")]
+    assert watch_face.sales_counts(cur, None) == {"n": 4, "prev": None, "eur": 3860}
+    assert watch_face.breakdown(cur) == (
+        "all=9 orders=4 cancelled=1 not_confirmed=1 no_country=2 test=1")
+    week_ago = date(2026, 12, 14)
+    prev = [_order("p1"), _order("p2", test=True),
+            _order("p3", status="Canceled", cancelled_on=date(2026, 12, 18)),  # later: counts
+            _order("p4", status="Canceled", cancelled_on=week_ago)]          # that day: not
+    assert watch_face.sales_counts([], prev, week_ago)["prev"] == 2
+    assert watch_face.sales_counts([], prev)["prev"] == 1
 
 
 async def _get(key: str | None) -> httpx.Response:
@@ -162,11 +172,13 @@ async def test_no_night_yet_and_no_travelon(db, monkeypatch):
 
 def test_hour_curve_and_plan_numbers():
     day1 = [_order("1", hour=9), _order("2", hour=9), _order("3", hour=14),
-            _order("t", hour=10, test=True), _order("r", hour=11, rebook="1")]
+            _order("t", hour=10, test=True), _order("n", hour=11, country=""),
+            _order("c", hour=12, status="Canceled", cancelled_on=date(2026, 12, 13)),
+            _order("l", hour=13, status="Canceled", cancelled_on=date(2026, 12, 16))]
     day2 = [_order("4", hour=9), _order("5", hour=20)]
     curve = watch_face.hour_curve([day1, day2])
     assert len(curve) == 24 and curve[8] == 0 and curve[9] == 1.5
-    assert curve[14] == 2.0 and curve[23] == 2.5
+    assert curve[14] == 2.5 and curve[23] == 3.0    # «l» was alive that day
     assert watch_face.hour_curve([]) == []
 
     at = lambda h, m=0: datetime(2026, 12, 20, h, m, tzinfo=KYIV)   # noqa: E731

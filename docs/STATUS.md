@@ -13,6 +13,19 @@ and NEXT._
 
 
 
+## R18.2 — watch «ЗАЯВКИ» counted as the Travelon dashboard: CODE COMPLETE 2026-12-21
+
+Hotfix to R18.1. The face showed 32 while the dashboard showed 23 (+ 6
+cancellations): the watch counted every order created today except tests
+and rebooking copies. Now `watch_face.counts_as_order` mirrors the
+dashboard's «Заявки» (dashboard-travelon `analytics.agg`): booked (not
+cancelled, not «Not confirmed») with a hotel country; tests out, rebooking
+copies in. A week ago and the plan curve are counted «as it looked then»
+(cancelled after that day still counts). The plan curve carries `cv: 2`, so
+today's old curve is rebuilt. Each sales refresh logs
+`watch_face: orders today all=… orders=… cancelled=… not_confirmed=…
+no_country=… test=…` (counts only) to check against the dashboard.
+
 ## R19 — money from monobank: CODE COMPLETE 2026-12-21
 
 `app/core/money.py` + `app/webapp/money_routes.py`, table

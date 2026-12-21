@@ -26,7 +26,7 @@ import hmac
 import logging
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from app.config import settings
@@ -186,14 +186,47 @@ async def verdict_part(db, user_id: int) -> dict:
 
 # ---------- travelon: sales today ----------
 
-def sales_counts(cur: list, prev: list | None) -> dict:
-    """Pure: new sales (no tests, no rebooking copies) now and a week ago."""
-    from app.core import bookings
-    new = bookings.sales(cur)
+def counts_as_order(o, as_of: date | None = None) -> bool:
+    """Mirrors «Заявки» of the Travelon dashboard (dashboard-travelon
+    analytics.agg): a booked order — not cancelled, not «Not confirmed» — with
+    a hotel country (ticket-only / insurance-only orders are out); test orders
+    out. Rebooking copies count: the new order is the live sale.
+    `as_of` (a past day): an order cancelled after that day still counts — the
+    period «as it looked then», as the dashboard compares."""
+    if o.is_test or not o.has_country or o.not_confirmed:
+        return False
+    if not o.cancelled:
+        return True
+    return as_of is not None and o.cancelled_on is not None and o.cancelled_on > as_of
+
+
+def sales_counts(cur: list, prev: list | None, prev_day: date | None = None) -> dict:
+    """Pure: today's orders (dashboard definition) and the same time a week
+    ago as it looked then."""
+    new = [o for o in cur if counts_as_order(o)]
     eur = sum(o.approx_eur or 0 for o in new)
     return {"n": len(new),
-            "prev": len(bookings.sales(prev)) if prev is not None else None,
+            "prev": (len([o for o in prev if counts_as_order(o, prev_day)])
+                     if prev is not None else None),
             "eur": int(round(eur))}
+
+
+def breakdown(cur: list) -> str:
+    """Counts only, for the log: why the raw report differs from «Заявки»."""
+    c = {"all": len(cur), "orders": 0, "cancelled": 0, "not_confirmed": 0,
+         "no_country": 0, "test": 0}
+    for o in cur:
+        if counts_as_order(o):
+            c["orders"] += 1
+        elif o.is_test:
+            c["test"] += 1
+        elif o.cancelled:
+            c["cancelled"] += 1
+        elif o.not_confirmed:
+            c["not_confirmed"] += 1
+        else:
+            c["no_country"] += 1
+    return " ".join(f"{k}={v}" for k, v in c.items())
 
 
 async def sales_part(now: datetime) -> dict | None:
@@ -209,7 +242,9 @@ async def sales_part(now: datetime) -> dict | None:
     if isinstance(cur, BaseException):
         logger.warning("watch_face: sales unavailable (%s)", type(cur).__name__)
         return None
-    return sales_counts(cur, None if isinstance(prev, BaseException) else prev)
+    logger.info("watch_face: orders today %s", breakdown(cur))
+    return sales_counts(cur, None if isinstance(prev, BaseException) else prev,
+                        (local - week).date())
 
 
 # ---------- travelon: the day's plan (plan / fact) ----------
@@ -221,7 +256,8 @@ async def sales_part(now: datetime) -> dict | None:
 # say whether the day is on pace. Kept in app_state: 24 averaged counts per
 # weekday — no orders, no agencies, no money.
 
-PLAN_STATE = "watch_face_plan"   # {"fixed", "growth", "day", "curve", "days"}
+PLAN_STATE = "watch_face_plan"   # {"fixed", "growth", "day", "curve", "days", "cv"}
+CURVE_VERSION = 2                # 2: orders counted as the dashboard does (R18.2)
 PLAN_WEEKS = 4
 PLAN_MIN_DAYS = 2
 PLAN_RETRY_SEC = 30 * 60
@@ -239,16 +275,15 @@ def _spawn(coro) -> None:
 
 
 def hour_curve(days: list[list]) -> list[float]:
-    """Pure: the average CUMULATIVE number of sales by the end of each hour
-    (24 values) over these days' orders."""
-    from app.core import bookings
+    """Pure: the average CUMULATIVE number of orders (dashboard definition, as
+    each day looked at its end) by the end of each hour (24 values)."""
     if not days:
         return []
     total = [0.0] * 24
     for orders in days:
         per_hour = [0] * 24
-        for o in bookings.sales(orders):
-            if o.created_at is not None:
+        for o in orders:
+            if o.created_at is not None and counts_as_order(o, o.created_at.date()):
                 per_hour[o.created_at.hour] += 1
         run = 0
         for h in range(24):
@@ -292,7 +327,8 @@ async def refresh_curve(now: datetime) -> bool:
         return False
     async with database.session() as db:
         st = await trainer.load_json(db, PLAN_STATE)
-        st.update(day=local.date().isoformat(), curve=hour_curve(days), days=len(days))
+        st.update(day=local.date().isoformat(), curve=hour_curve(days), days=len(days),
+                  cv=CURVE_VERSION)
         await trainer.save_json(db, PLAN_STATE, st)
     logger.info("watch_face: plan curve refreshed (%d days)", len(days))
     return True
@@ -307,13 +343,17 @@ async def _refresh_guarded(now: datetime) -> None:
         _plan_try["running"] = False
 
 
+def _fresh(st: dict, local: datetime) -> bool:
+    return st.get("day") == local.date().isoformat() and st.get("cv") == CURVE_VERSION
+
+
 async def plan_part(db, now: datetime) -> dict:
     """{'sp': plan today, 'se': expected by now}; starts the daily curve
     refresh in the background when today's curve is not there yet."""
     from app.core import trainer, travelon
     local = now.astimezone(ZoneInfo(settings.tz_name))
     st = await trainer.load_json(db, PLAN_STATE)
-    fresh = st.get("day") == local.date().isoformat()
+    fresh = _fresh(st, local)
     mono = time.monotonic()
     if (not fresh and travelon.configured() and not _plan_try["running"]
             and (_plan_try["at"] == 0.0 or mono - _plan_try["at"] > PLAN_RETRY_SEC)):
@@ -358,7 +398,7 @@ async def plan_text(db, now: datetime | None = None) -> str:
     local = now.astimezone(ZoneInfo(settings.tz_name))
     part = await plan_part(db, now)
     st = await trainer.load_json(db, PLAN_STATE)
-    fresh = st.get("day") == local.date().isoformat()
+    fresh = _fresh(st, local)
     full = (st.get("curve") or [None] * 24)[23] if fresh else None
     growth = float(st.get("growth") or 1.0)
     if part["sp"] is None:
