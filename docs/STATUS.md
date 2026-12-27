@@ -10,7 +10,7 @@ the Ajax hub (R12: no message from the hub since 03.12)._
 
 - `app/core/attention.py`: an event is stored as `pending` before the send
   and leaves that state only when Telegram accepted it. The tick retries
-  (30 s → 5 min pause) for 24 h; P0 repeats and the quiet-hours summary are
+  (30 s → 15 min pause) for 24 h; P0 repeats and the quiet-hours summary are
   owed until sent; a pager that keeps refusing falls back to the private chat;
   a page more than 10 min late says when the event happened.
 - `bot._post_and_offer`, `main._alert_owner`: a home message (power, Ajax,

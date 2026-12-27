@@ -56,7 +56,7 @@ PAGER_KEY = "attention_chat_id"
 SNOOZE_HOURS = 24
 
 SEND_TIMEOUT_SEC = 20
-RETRY_SEC = (30, 60, 120, 300)   # pause after the 1st, 2nd, 3rd, 4th+ failure
+RETRY_SEC = (30, 60, 120, 300, 300, 600, 900)   # pause after the Nth failure
 PENDING_MAX_H = 24               # older than this is given up («failed»)
 PAGER_TRIES = 3                  # then the private chat is tried as well
 LATE_MIN = 10                    # delivered later than this → says when it was
@@ -342,7 +342,10 @@ async def offer(kind: str, html: str, *, delivered: bool = True) -> str:
     `delivered=False`: the producer could not post it (Telegram was down), so
     the bus carries the message itself and retries it."""
     head, rest = first_line(html)
-    return await emit(kind, head, rest[:300], dedupe=head[:80], home=delivered)
+    # a P3 is «recorded only» because its home message exists; here it does not
+    level = P2 if not delivered and kind_of(kind).level == P3 else None
+    return await emit(kind, head, rest[:300], dedupe=head[:80], level=level,
+                      home=delivered)
 
 
 async def _emit(kind, title, body, *, dedupe, level, home, now_utc) -> str:
@@ -420,6 +423,10 @@ async def _retry_pending(db, now: datetime, quiet: bool) -> bool:
             _bodies.pop(ev.id, None)
             logger.error("attention: %s P%d given up after %d attempts",
                          ev.kind, ev.level, ev.repeats)
+            continue
+        if ev.acked_at is not None:       # a button was pressed: it did arrive,
+            ev.status = "sent"            # only Telegram's answer was lost
+            _bodies.pop(ev.id, None)
             continue
         if ev.level == P1 and quiet:      # the night came first → the summary
             ev.status, ev.repeats = "held", 0

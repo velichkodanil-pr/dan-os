@@ -92,7 +92,19 @@ async def test_short_delay_is_not_called_late(tg):
 
 def test_retry_pause_grows_and_is_bounded():
     assert [at.retry_pause(n).total_seconds() for n in (0, 1, 2, 3, 4, 99)] == [
-        30, 30, 60, 120, 300, 300]
+        30, 30, 60, 120, 300, 900]
+
+
+async def test_pressed_button_means_it_arrived(tg, db):
+    """Telegram took the message but its answer was lost: no more copies."""
+    tg.down = True
+    await at.emit("ajax.alarm", "🚨 Ajax: тривога", now_utc=kyiv(12))
+    tg.down = False
+    ev = (await db.execute(select(AttentionEvent.id))).scalar_one()
+    assert await at.ack(ev) == "ajax.alarm"
+    await at.tick(now_utc=kyiv(12, 1))
+    await at.tick(now_utc=kyiv(12, 10))
+    assert tg.sent == [] and await _statuses(db) == ["sent"]
 
 
 async def test_silent_message_is_retried_silently_in_private(tg):
@@ -152,7 +164,7 @@ async def test_refusing_pager_falls_back_to_private(tg, db):
     await at.emit("railway.down", "🛑 x", now_utc=t)
     for _ in range(at.PAGER_TRIES):
         assert tg.sent == []
-        t += timedelta(minutes=6)
+        t += timedelta(minutes=16)
         await at.tick(now_utc=t)
     assert [s[0] for s in tg.sent] == [111]
 
@@ -192,6 +204,8 @@ async def test_unposted_home_message_goes_to_the_bus(tg, monkeypatch, db):
     await botmod.notify_power("🚨 Ajax: тривога", loud=True)
     # the grid message has no home copy, so the bus delivers it privately
     assert [(s[0], s[2]) for s in tg.sent] == [(111, False), (111, True)]
+    await botmod.notify_power("🔒 Ajax: охорону увімкнено")      # P3 has only its home copy
+    assert tg.sent[-1][0] == 111 and tg.sent[-1][2] is False
     # the status card is not an event: its caller must see the failure
     with pytest.raises(RuntimeError):
         await botmod._PowerSender(-5).send("card", silent=True)
