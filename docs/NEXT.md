@@ -1,6 +1,21 @@
 # NEXT — the one authorized round
 
-## Round 19 — money from monobank (CURRENT)
+## Round 20 — reliable alerts (CURRENT)
+
+1. After deploy, Railway logs: no `attention: … failed`; now and then
+   `attention: send failed (…)` followed by `… delivered after N failed
+   attempts` is the retry working.
+2. `bookings: N order(s) alerted, M left to the digest` shows how much the
+   pager was relieved. Too quiet / too loud → `BOOKINGS_ALERT_BIG_EUR`,
+   `BOOKINGS_ALERT_GROUP`, `BOOKINGS_ALERT_CANCEL_EUR` in Railway.
+3. Copy the new `DanOS.prg` (release `watchface-build`) over the old one in
+   `GARMIN/APPS/`. `/alerts test` → within 15 min «▲ ТЕСТ» above the date;
+   ✅ under the message removes it at the next fetch, else it goes after 3 h.
+4. Postgres → Backups in Railway: Daily and Weekly are on.
+5. Still open from R16: the pager group must show notifications on the phone.
+   From R12: the Ajax hub has never reached the receiver (`/ajax_setup`).
+
+## Round 19 — money from monobank
 
 Owner steps:
 
@@ -23,7 +38,7 @@ Owner steps:
    `https://dan-os-production.up.railway.app/mcp/money/<MONEY_MCP_KEY>`.
 8. Logs: no `money: … failed`; `money: 429` now and then is normal.
 
-## Round 18.1 — watch face v2 (CURRENT)
+## Round 18.1 — watch face v2
 
 1. Railway logs after deploy: `watch_face: plan curve refreshed (N days)`
    within ~15 min of the watch's first request; no `watch_face: plan curve

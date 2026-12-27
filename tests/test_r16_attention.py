@@ -185,7 +185,7 @@ async def test_broken_sink_never_raises(sink):
     async def boom(*a):
         raise RuntimeError("telegram down")
     at.set_sink(boom)
-    assert await at.emit("ajax.alarm", "🚨", now_utc=kyiv(12)) == "error"
+    assert await at.emit("ajax.alarm", "🚨", now_utc=kyiv(12)) == "pending"   # R20: kept
 
 
 async def test_status_text_renders(sink):

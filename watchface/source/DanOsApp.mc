@@ -26,9 +26,10 @@ class DanOsApp extends Application.AppBase {
 
     function getInitialView() {
         if (SAMPLE) {
-            Application.Storage.setValue("face", {"v" => 2, "at" => "15:40", "koff" => 7200,
+            Application.Storage.setValue("face", {"v" => 3, "at" => "15:40", "koff" => 7200,
                 "tier" => 1, "plan" => "easy", "bb" => 77, "hl" => 1, "fl" => 0,
-                "n" => 23, "prev" => 19, "eur" => 41200, "sp" => 30, "se" => 21});
+                "n" => 23, "prev" => 19, "eur" => 41200, "sp" => 30, "se" => 21,
+                "al" => 1, "ak" => "ЗАЯВКА", "ac" => 2});
             Application.Storage.setValue("faceAt", Time.now().value());
             Application.Storage.deleteValue("pair");
             return [new DanOsView()];      // the screenshot build never calls the server

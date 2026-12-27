@@ -694,7 +694,7 @@ class AttentionEvent(Base):
     kind: Mapped[str] = mapped_column(String(48))
     level: Mapped[int] = mapped_column(Integer)          # effective 0..3
     base_level: Mapped[int] = mapped_column(Integer)     # before prefs / cap
-    status: Mapped[str] = mapped_column(String(16))      # sent|held|flushed|dup|home|log|snoozed|demoted
+    status: Mapped[str] = mapped_column(String(16))      # pending|sent|held|flushed|owner|home|dup|log|snoozed|failed
     dedupe_key: Mapped[str] = mapped_column(String(160), default="")
     title: Mapped[str] = mapped_column(String(200), default="")
     chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

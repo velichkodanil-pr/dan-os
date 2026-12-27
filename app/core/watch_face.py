@@ -4,7 +4,9 @@ GET /watch/face answers one small JSON the watch fetches every 15 minutes
 through the phone: today's training verdict (🟢🟡🔴), the health tier (the
 verdict made worse by the doctor's signals), this morning's Body Battery,
 Travelon sales for today so far against the same time a week ago and against
-the day's plan (v2), and Kyiv's UTC offset for the second clock. Live Body
+the day's plan (v2), the last unread page of the attention bus (v3: one
+topic word, its level and how many), and Kyiv's UTC offset for the second
+clock. Live Body
 Battery, heart rate, steps and the weather come from the watch itself.
 
 Access: the watch's own random key, paired once with a 6-digit code the face
@@ -17,8 +19,9 @@ every request is 401.
 Two domains, by the owner's request (DECISIONS 2026-12-20): the verdict is
 personal, the sales count is travelon. They are two separate deterministic
 queries put side by side — no model, no text from either domain reaches the
-other, nothing is written. The payload is numbers only: no order numbers,
-agencies, hotels, countries, reasons or health values beyond the two above.
+other, nothing is written. The payload is numbers and one topic word from a
+fixed list (WATCH_TOPIC): no order numbers, agencies, hotels, countries,
+reasons, alert texts or health values beyond the two above.
 """
 import asyncio
 import hashlib
@@ -33,7 +36,7 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-SCHEMA = 2
+SCHEMA = 3
 KEY_STATE = "watch_face"
 SALES_SECONDS = 600            # the report is ~1 MB on a busy day
 VERDICT_SECONDS = 300
@@ -417,6 +420,48 @@ async def plan_text(db, now: datetime | None = None) -> str:
     return "\n".join(lines)
 
 
+# ---------- the last alert (R20) ----------
+#
+# The pager needs the phone to ring; the face is the surface he looks at all
+# day. So an unread P0 / P1 is also a word at the top of the face. It goes away
+# on ✅ / 🔕 / ⏸ in Telegram, or by itself: a page nobody pressed must not
+# stay for days. Held (quiet hours) and undelivered pages show as well — then
+# the face is the only place that knows.
+
+WATCH_TOPIC = {"ajax": "AJAX", "power": "БАТАРЕЯ", "travelon": "ЗАЯВКА",
+               "railway": "БОТ", "dan_os": "DAN.OS", "health": "ЛІКАР",
+               "money": "КАРТКА", "test": "ТЕСТ"}
+ALERT_HOURS = {0: 12, 1: 3}      # by level; counted from the delivery
+
+
+def pick_alert(events: list, now: datetime) -> dict:
+    """Pure: {'al': level, 'ak': topic, 'ac': how many}; Nones when quiet.
+    The most critical first, then the newest."""
+    live = []
+    for e in events:
+        since = e.last_sent_at or e.at
+        waiting = e.status in ("held", "pending")
+        if waiting or now - since < timedelta(hours=ALERT_HOURS[e.level]):
+            live.append(e)
+    if not live:
+        return {"al": None, "ak": None, "ac": 0}
+    top = min(live, key=lambda e: (e.level, -e.at.timestamp()))
+    return {"al": top.level, "ak": WATCH_TOPIC.get(top.kind.split(".")[0], "УВАГА"),
+            "ac": len(live)}
+
+
+async def alert_part(db, now: datetime) -> dict:
+    from sqlalchemy import select
+    from app.models import AttentionEvent
+    rows = (await db.execute(
+        select(AttentionEvent).where(
+            AttentionEvent.at >= now - timedelta(hours=36),
+            AttentionEvent.level <= 1, AttentionEvent.acked_at.is_(None),
+            AttentionEvent.status.in_(("sent", "flushed", "held", "pending")))
+    )).scalars().all()
+    return pick_alert(rows, now)
+
+
 # ---------- snapshot ----------
 
 async def snapshot(db, user_id: int, now: datetime | None = None) -> dict:
@@ -439,6 +484,11 @@ async def snapshot(db, user_id: int, now: datetime | None = None) -> dict:
     except Exception:
         logger.exception("watch_face: plan failed")
         p = {"sp": None, "se": None}
+    try:                                     # never cached: it is the news
+        a = await alert_part(db, now)
+    except Exception:
+        logger.exception("watch_face: alert failed")
+        a = {"al": None, "ak": None, "ac": 0}
     local = now.astimezone(ZoneInfo(settings.tz_name))
     return {"v": SCHEMA, "at": local.strftime("%H:%M"),
             "koff": int(local.utcoffset().total_seconds()),
@@ -446,4 +496,4 @@ async def snapshot(db, user_id: int, now: datetime | None = None) -> dict:
             "hl": v["hl"], "fl": v["fl"],
             "n": s["n"] if s else None, "prev": s["prev"] if s else None,
             "eur": s["eur"] if s else None,
-            "sp": p["sp"] if s else None, "se": p["se"] if s else None}
+            "sp": p["sp"] if s else None, "se": p["se"] if s else None, **a}

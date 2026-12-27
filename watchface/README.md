@@ -7,6 +7,9 @@ Connect IQ watch face, product `fenix7` (fenix 7 / 7 Solar / 7 Sapphire Solar).
 - Right half-ring: Travelon sales today against the day's plan; the white
   tick is where the day should be by now (green on pace, yellow up to 20 %
   behind, red worse, blue = pace unknown).
+- Above the date, only while there is one: an unread alert, «▲ ЗАЯВКА +1»
+  (red = critical, orange = important; the text is in Telegram). Goes away on
+  ✅ in Telegram or after 3 h (critical: 12 h).
 - Top: date, weather icon and outside temperature (Garmin's weather).
 - Word under the time: the day's training verdict (МОЖНА / ЛЕГКО / ПАУЗА).
 - ♥ heart rate, steps (green at the daily goal).

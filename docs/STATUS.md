@@ -1,17 +1,26 @@
 # STATUS
 
-_Last verified: 2026-11-23 against Railway deployments and logs. Before this
-commit production ran `ba7f6e1` (deployed 2026-11-23 14:28 UTC, Railway
-`004263d7` SUCCESS): R8 and R8.1 are DEPLOYED (not verified live); R6.1D, R7
-and the out-of-round hotfixes of 2026-09-24 and 2026-11-02 were deployed
-earlier. R7.1 is PUSHED with this commit on top of R8.1 — confirm that
-`/health/live` reports `r8.1.1`._
+_Last verified: 2026-12-27 against Railway deployments and logs for
+20–27.12. Production runs `e296c3c` (R16–R19, R18.2, chat on Opus 5.6), no
+failed deployment in the week. Not verified live: the pager on the owner's
+wrist (on 20.12 the phone did not show the pager group's notifications) and
+the Ajax hub (R12: no message from the hub since 03.12)._
 
-_R8.1 (TravelON booking digest + exception alerts): see DECISIONS 2026-11-23
-and NEXT._
+## R20 — reliable alerts: CODE COMPLETE 2026-12-27
 
-
-
+- `app/core/attention.py`: an event is stored as `pending` before the send
+  and leaves that state only when Telegram accepted it. The tick retries
+  (30 s → 5 min pause) for 24 h; P0 repeats and the quiet-hours summary are
+  owed until sent; a pager that keeps refusing falls back to the private chat;
+  a page more than 10 min late says when the event happened.
+- `bot._post_and_offer`, `main._alert_owner`: a home message (power, Ajax,
+  inverter, provider) that could not be posted is carried by the bus.
+- `bookings.poll_alerts(deliver=…)`: orders are marked as announced after the
+  send. Last-minute departures and first orders of an agency no longer page;
+  the digest lists them («⏱ Виїзд протягом 3 днів», «🌱 Нові агенції»).
+- `GET /watch/face` schema 3: `al` / `ak` / `ac` = level, topic word and count
+  of unread pages; the face draws «▲ ЗАЯВКА +1» above the date.
+- Tests: `tests/test_r20_reliable_alerts.py`. No migration.
 
 ## R18.2 — watch «ЗАЯВКИ» counted as the Travelon dashboard: CODE COMPLETE 2026-12-21
 
