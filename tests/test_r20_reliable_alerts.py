@@ -169,6 +169,35 @@ async def test_refusing_pager_falls_back_to_private(tg, db):
     assert [s[0] for s in tg.sent] == [111]
 
 
+async def test_one_refusing_chat_never_blocks_the_other(tg, db):
+    db.add(AppState(key=at.PAGER_KEY, value="-1001"))
+    await db.commit()
+    tg.refuse = {111}                       # the private chat refuses, the pager works
+    await at.emit("railway.down", "🛑 нічне", now_utc=kyiv(2))                 # held
+    await at.emit("ajax.alarm", "🚨 Ajax: тривога", now_utc=kyiv(7, 28))
+    assert await at.emit("railway.up", "✅ bot", now_utc=kyiv(7, 28)) == "pending"
+    await at.tick(now_utc=kyiv(7, 34))      # P2 fails again, the rest goes out
+    assert [s[0] for s in tg.sent] == [-1001] * 3
+    assert tg.sent[1][1].startswith("🔁") and "нічне" in tg.sent[2][1]
+    assert await _statuses(db) == ["flushed", "sent", "pending"]
+
+
+async def test_page_goes_private_at_once_while_the_pager_is_known_broken(tg, db):
+    db.add(AppState(key=at.PAGER_KEY, value="-1001"))
+    await db.commit()
+    tg.refuse = {-1001}
+    t = kyiv(12)
+    await at.emit("railway.down", "🛑 x", now_utc=t)
+    for _ in range(at.PAGER_TRIES):
+        t += timedelta(minutes=16)
+        await at.tick(now_utc=t)
+    assert await at.emit("ajax.alarm", "🚨 Ajax: тривога", now_utc=t) == "sent"
+    assert tg.sent[-1][0] == 111
+    tg.refuse = set()                       # the group is back → pages return to it
+    await at.emit("railway.down", "🛑 y", now_utc=t)
+    assert tg.sent[-1][0] == -1001
+
+
 async def test_given_up_after_a_day(tg, db):
     tg.down = True
     await at.emit("railway.down", "🛑 x", now_utc=kyiv(12))

@@ -258,8 +258,9 @@ def _day_start_utc(now_utc: datetime) -> datetime:
 Deliver = Callable[[int, str, bool, "int | None"], Awaitable["int | None"]]
 _deliver: Deliver | None = None
 _lock = asyncio.Lock()
-# Telegram being down is global, so is the pause between attempts.
-_retry: dict = {"fails": 0, "until": None}
+# chat → (failed sends in a row, no retry before). Per chat, so one that
+# refuses the bot never holds back pages meant for another.
+_retry: dict[int, tuple[int, datetime]] = {}
 # Bodies of undelivered events, in memory only: the table keeps titles, never
 # texts. After a restart a pending event is delivered with its title alone.
 _bodies: dict[int, str] = {}
@@ -268,49 +269,57 @@ _bodies: dict[int, str] = {}
 def set_sink(deliver: Deliver | None) -> None:
     global _deliver
     _deliver = deliver
-    _retry.update(fails=0, until=None)
+    _retry.clear()
     _bodies.clear()
+
+
+def _paused(chat: int, now: datetime) -> bool:
+    return chat in _retry and now < _retry[chat][1]
 
 
 async def _send(chats: list[int], html: str, loud: bool, event_id: int | None,
                 now: datetime) -> tuple[int, int | None] | None:
     """One attempt, first chat that accepts wins: (chat, message_id) or None.
-    Never raises; keeps the shared retry pause."""
+    Never raises; keeps each chat's retry pause."""
     if _deliver is None:
         logger.warning("attention: no sink — message kept for later")
-    else:
-        for chat in chats:
-            try:
-                mid = await asyncio.wait_for(_deliver(chat, html, loud, event_id),
-                                             SEND_TIMEOUT_SEC)
-            except Exception as e:
-                logger.warning("attention: send failed (%s)", type(e).__name__)
-                continue
-            _retry.update(fails=0, until=None)
-            return chat, mid
-    _retry["fails"] += 1
-    _retry["until"] = now + retry_pause(_retry["fails"])
+        return None
+    for chat in chats:
+        try:
+            mid = await asyncio.wait_for(_deliver(chat, html, loud, event_id),
+                                         SEND_TIMEOUT_SEC)
+        except Exception as e:
+            logger.warning("attention: send failed (%s)", type(e).__name__)
+            fails = _retry.get(chat, (0, now))[0] + 1
+            _retry[chat] = (fails, now + retry_pause(fails))
+            continue
+        _retry.pop(chat, None)
+        return chat, mid
     return None
 
 
 async def _chats(db, level: int, tries: int) -> list[int]:
-    """Where an event goes. A pager that keeps refusing (deleted group, bot
-    removed) must not hide a page: the private chat is the fallback."""
+    """Where an event goes, in order. A pager that keeps refusing (deleted
+    group, bot removed) must not hide a page: the private chat is the
+    fallback. The pager is still tried first, so after a plain outage pages
+    land where the owner hears them."""
     owner = int(settings.owner_telegram_id)
     if level > P1:
         return [owner]
     pager = await pager_chat(db)
+    tries = max(tries, _retry.get(pager, (0, None))[0])
     return [pager, owner] if tries >= PAGER_TRIES and pager != owner else [pager]
 
 
-async def _deliver_event(db, ev, now: datetime, body: str) -> bool:
+async def _deliver_event(db, ev, now: datetime, body: str,
+                         chats: list[int] | None = None) -> bool:
     """Try to deliver one stored event; it stays `pending` when that fails.
     `repeats` counts failed attempts until delivery, ✅ reminders after it."""
     note = late_note(_local(ev.at), _local(now))
     text = page_text(ev.level, ev.title, "\n".join(x for x in (note, body) if x))
     loud = ev.level <= P1
-    done = await _send(await _chats(db, ev.level, ev.repeats), text, loud,
-                       ev.id if loud else None, now)
+    done = await _send(chats or await _chats(db, ev.level, ev.repeats), text,
+                       loud, ev.id if loud else None, now)
     if done is None:
         ev.repeats += 1
         _bodies[ev.id] = body
@@ -395,23 +404,20 @@ async def _emit(kind, title, body, *, dedupe, level, home, now_utc) -> str:
 async def tick(now_utc: datetime | None = None) -> None:
     """Scheduler hook (every 30 s): deliver what could not be sent, repeat
     unacknowledged P0, and flush what quiet hours held as one message once
-    they end. After a failed send everything waits for the shared pause."""
+    they end. After a failed send that chat waits for its pause; the others
+    go on."""
     from app import db as database
     if _deliver is None:
         return
     now = now_utc or datetime.now(timezone.utc)
-    if _retry["until"] and now < _retry["until"]:
-        return
     async with _lock, database.session() as db:
         quiet = in_window(_local(now), quiet_window(await load_prefs(db)))
         for step in (_retry_pending, _repeat_p0, _flush_held):
-            ok = await step(db, now, quiet)
+            await step(db, now, quiet)
             await db.commit()
-            if not ok:
-                return
 
 
-async def _retry_pending(db, now: datetime, quiet: bool) -> bool:
+async def _retry_pending(db, now: datetime, quiet: bool) -> None:
     from app.models import AttentionEvent
     rows = (await db.execute(
         select(AttentionEvent).where(AttentionEvent.status == "pending")
@@ -433,15 +439,16 @@ async def _retry_pending(db, now: datetime, quiet: bool) -> bool:
             _bodies.pop(ev.id, None)
             continue
         tries = ev.repeats
-        if not await _deliver_event(db, ev, now, _bodies.get(ev.id, "")):
-            return False
-        logger.info("attention: %s P%d delivered after %d failed attempts",
-                    ev.kind, ev.level, tries)
+        chats = await _chats(db, ev.level, tries)
+        if _paused(chats[0], now):
+            continue
+        if await _deliver_event(db, ev, now, _bodies.get(ev.id, ""), chats):
+            logger.info("attention: %s P%d delivered after %d failed attempts",
+                        ev.kind, ev.level, tries)
         await db.commit()
-    return True
 
 
-async def _repeat_p0(db, now: datetime, quiet: bool) -> bool:
+async def _repeat_p0(db, now: datetime, quiet: bool) -> None:
     from app.models import AttentionEvent
     due = (await db.execute(
         select(AttentionEvent).where(
@@ -452,36 +459,38 @@ async def _repeat_p0(db, now: datetime, quiet: bool) -> bool:
                 minutes=settings.attention_repeat_min),
             AttentionEvent.last_sent_at >= now - timedelta(hours=2)))).scalars().all()
     for ev in due:
-        done = await _send([ev.chat_id or await pager_chat(db)],
-                           page_text(P0, ev.title, "", repeat=ev.repeats + 1),
+        chat = ev.chat_id or await pager_chat(db)
+        if _paused(chat, now):
+            continue
+        done = await _send([chat], page_text(P0, ev.title, "", repeat=ev.repeats + 1),
                            True, ev.id, now)
         if done is None:
-            return False                  # not counted: the repeat is still owed
+            continue                      # not counted: the repeat is still owed
         ev.repeats += 1
         ev.last_sent_at = now
         ev.message_id = done[1] or ev.message_id
         await db.commit()
-    return True
 
 
-async def _flush_held(db, now: datetime, quiet: bool) -> bool:
+async def _flush_held(db, now: datetime, quiet: bool) -> None:
     from app.models import AttentionEvent
     if quiet:
-        return True
+        return
     held = (await db.execute(
         select(AttentionEvent).where(AttentionEvent.status == "held")
         .order_by(AttentionEvent.at))).scalars().all()
     if not held:
-        return True
+        return
     rows = [(_local(e.at).strftime("%H:%M"), e.title) for e in held]
-    tries = max(e.repeats for e in held)
-    done = await _send(await _chats(db, P1, tries), flush_text(rows), True, None, now)
+    chats = await _chats(db, P1, max(e.repeats for e in held))
+    if _paused(chats[0], now):
+        return
+    done = await _send(chats, flush_text(rows), True, None, now)
     for e in held:
         if done is None:
             e.repeats += 1                # still held → the next tick tries again
         else:
             e.status, e.last_sent_at, e.repeats = "flushed", now, 0
-    return done is not None
 
 
 # ---------- owner actions (buttons, /alerts) ----------
