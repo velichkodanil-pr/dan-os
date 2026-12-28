@@ -193,9 +193,9 @@ def test_alert_rules():
     group = _one(_order("3", hour="15:30:00", pax=9))
     assert ("new", "👥 група 9 тур.") in bookings.alert_reasons(group, **kw)
     soon = _one(_order("4", hour="15:30:00", check_in="25.11.2026"))
-    assert ("new", "⏱ виїзд через 2 дн.") in bookings.alert_reasons(soon, **kw)
+    assert bookings.alert_reasons(soon, **kw) == [("info", "⏱ виїзд через 2 дн.")]
     fresh = _one(_order("5", hour="15:30:00", agency=("999", "ФОП НОВИЙ")))
-    assert ("new", "🌱 перша заявка агенції") in bookings.alert_reasons(fresh, **kw)
+    assert bookings.alert_reasons(fresh, **kw) == [("info", "🌱 перша заявка агенції")]
     # history not seeded yet → no «new agency» guesses
     assert bookings.alert_reasons(fresh, now=NOW, window_start=ws,
                                   known_agencies=None) == []
@@ -278,8 +278,9 @@ async def test_new_agency_after_seed(db, monkeypatch):
     await bookings._save(db, bookings._STATE_AGENCIES, state)
 
     batch = _xml(_order("2", hour="15:30:00"),                      # known 101
-                 _order("3", hour="15:31:00", agency=("777", "ФОП НОВА")),
-                 _order("4", hour="15:32:00", agency=("777", "ФОП НОВА")))
+                 _order("3", hour="15:31:00", agency=("777", "ФОП НОВА"), gross="9000"),
+                 _order("4", hour="15:32:00", agency=("777", "ФОП НОВА")),
+                 _order("5", hour="15:33:00", agency=("888", "ФОП ТИХА")))
 
     async def fake_changed(start, end, *, status="all"):
         return bookings.parse_feed(batch)
@@ -288,13 +289,14 @@ async def test_new_agency_after_seed(db, monkeypatch):
     # one alert for the new agency, not one per order
     assert text.count("перша заявка агенції") == 1 and "№80" not in text
     assert "НОВА" in text
+    assert "ТИХА" not in text          # R20: a first order alone is for the digest
     ids = (await bookings._load(db, bookings._STATE_AGENCIES))["ids"]
     assert ids["777"] == "2026-11-23" and ids["101"] == "2026-10-01"
 
     # the digest names it too
     new = await bookings._new_agencies(
         db, bookings.sales(bookings.parse_feed(batch)), before=NOW - timedelta(days=1))
-    assert [o.agency_id for o in new] == ["777"]
+    assert [o.agency_id for o in new] == ["777", "888"]
 
 
 # ---------- scheduler ----------

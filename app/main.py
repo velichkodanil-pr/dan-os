@@ -85,12 +85,17 @@ async def _alert_owner(html: str) -> None:
     and (R16) offered to the attention bus, which pages the important ones."""
     if bot is None or not settings.owner_telegram_id:
         return
-    await send_html(bot, int(settings.owner_telegram_id), html)
     from app.core import attention
-    head, rest = attention.first_line(html)
+    head, _ = attention.first_line(html)
     kind = ("dan_os.provider_ok" if head.startswith("✅")
             else "dan_os.spend" if head.startswith("💸") else "dan_os.provider")
-    await attention.emit(kind, head, rest[:200], dedupe=head[:60], home=True)
+    delivered = True
+    try:
+        await send_html(bot, int(settings.owner_telegram_id), html)
+    except Exception as e:   # R20: the bus keeps it and retries
+        logger.warning("owner alert not sent (%s) — handed to the bus", type(e).__name__)
+        delivered = False
+    await attention.offer(kind, html, delivered=delivered)
 
 
 async def _attention_deliver(chat_id: int, html: str, loud: bool,

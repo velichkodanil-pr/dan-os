@@ -222,18 +222,19 @@ async def send_bookings_digest(user_id: int, slot: str | None = None) -> None:
 
 async def send_bookings_alerts(user_id: int) -> None:
     """R8.1 interval job: only the orders worth a look (big amount, big group,
-    departure within days, first order of an agency, big cancellation).
-    Silent when there is nothing — and between 22:00 and 08:00."""
-    from app.core import bookings
-    async with database.session() as db:
-        text = await bookings.poll_alerts(db)
-    if text:
+    big cancellation; the rest is in the digest — R20). Silent when there is
+    nothing — and between 22:00 and 08:00. A failed send marks nothing as
+    announced: the next poll offers the same orders again."""
+    from app.core import attention, bookings
+
+    async def deliver(text: str) -> None:
         await send_html(bot_instance, user_id, text)
-        from app.core import attention
         _, rest = attention.first_line(text)   # watch title = the first order
         item, _, more = rest.partition("\n")
         await attention.emit("travelon.bookings", "🔔 " + item.lstrip("• ").strip(),
                              more, home=True)
+    async with database.session() as db:
+        await bookings.poll_alerts(db, deliver=deliver)
 
 
 async def send_english_nudge(user_id: int) -> None:
@@ -269,12 +270,13 @@ class _PowerSender:
 
     async def send(self, text: str, silent: bool = True,
                    kind: str | None = None) -> int:
-        msg = await send_html(bot_instance, self.chat_id, text,
-                              disable_notification=silent)
+        event = kind or (None if silent else "power.alert")
+        if event is None:                    # the card, a report: caller's retry
+            msg = await send_html(bot_instance, self.chat_id, text,
+                                  disable_notification=silent)
+            return msg.message_id
         # R16: offered to the attention bus — the pager decides about the wrist.
-        if kind or not silent:
-            await _offer(kind or "power.alert", text)
-        return msg.message_id
+        return await _post_and_offer(self.chat_id, text, silent, event)
 
     async def edit(self, message_id: int, text: str) -> bool:
         try:
@@ -381,18 +383,25 @@ async def notify_power(text: str, loud: bool = False) -> None:
         return
     async with database.session() as db:
         chat = await _power_chat(db)
-    await send_html(bot_instance, chat, text, disable_notification=not loud)
     kind = ("ajax.alarm" if text.lstrip().startswith("🚨")
             else "ajax.event" if loud else "ajax.info")
-    await _offer(kind, text)
+    await _post_and_offer(chat, text, not loud, kind)
 
 
-async def _offer(kind: str, html: str) -> None:
-    """R16: a producer's own (home) message → the attention bus. Plain title =
-    its first line; the bus pages only what its level says."""
+async def _post_and_offer(chat_id: int, html: str, silent: bool, kind: str) -> int:
+    """R16: a producer's own (home) message, then the attention bus, which
+    pages only what its level says. R20: producers mark an event as told
+    before this call, so a failed post must not lose it — the bus takes the
+    message over and retries. Returns the message id (0 when it was not sent)."""
     from app.core import attention
-    head, rest = attention.first_line(html)
-    await attention.emit(kind, head, rest[:300], dedupe=head[:80], home=True)
+    mid = 0
+    try:
+        mid = (await send_html(bot_instance, chat_id, html,
+                               disable_notification=silent)).message_id
+    except Exception as e:
+        logger.warning("%s not posted (%s) — handed to the bus", kind, type(e).__name__)
+    await attention.offer(kind, html, delivered=bool(mid))
+    return mid
 
 
 @router.message(Command("ajax_setup"))

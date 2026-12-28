@@ -2,6 +2,21 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-27 — R20 reliable alerts
+
+- Owner choice (27.12, «Надійні сповіщення») after a week's review: backups,
+  no lost alerts, fewer order pages, alerts on the watch face.
+- Duplicate over loss: an event is committed as `pending` before the send, so
+  a crash or a timeout can repeat a message but not swallow it. Undelivered
+  after 24 h → `failed` (logged). Bodies of undelivered events stay in memory
+  only; the table keeps titles, as before.
+- 40 of 43 real pages in the week were orders. The pager keeps a big sum, a
+  big group and a big cancellation; a departure within 3 days and an agency's
+  first order are digest lines (and labels on an order that pages anyway).
+- The face shows a topic word from a fixed list, a level and a count, never
+  the alert's text: the payload stays free of order numbers and names.
+  Unread = not pressed in Telegram and younger than 3 h (P1) / 12 h (P0).
+
 ## 2026-12-21 — Chat engine on Claude Opus 5.6
 
 Owner request (21.12, «вийшли Опус і Сонет 5.6 … давай поміняємо»):

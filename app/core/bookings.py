@@ -12,10 +12,12 @@ Two outputs, both deterministic (no LLM, no prompt — nothing to inject into):
   tourists, turnover, countries, agencies, booking depth, the biggest order,
   possible duplicates, cancellations; compared with the same window a week
   earlier. Sent once a day by the scheduler and on demand by /bookings.
-- ``poll_alerts(db, now)`` — run every few minutes in working hours; returns
+- ``poll_alerts(db, now, deliver)`` — run every few minutes in working hours;
   ONE message listing only the orders worth a look right now (big amount, big
-  group, departure within days, first order of an agency, a big cancellation)
-  or None. Each order is announced at most once per kind.
+  group, a big cancellation) or None. Each order is announced at most once per
+  kind, and is marked as announced only after `deliver` succeeded (R20).
+  A departure within days or an agency's first order no longer interrupts by
+  itself: both are lines of the digest, and a label on an order that alerts.
 
 Store-minimum, as in ``travelon``: tourist names are read only to recognise a
 test order («STAFF STAFF») and never kept; passports, dates of birth and free
@@ -29,6 +31,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from typing import Awaitable, Callable
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
@@ -264,6 +267,7 @@ def possible_duplicates(orders: list[FeedOrder]) -> list[list[FeedOrder]]:
 
 
 SERIES_MIN = 3
+URGENT_SHOWN = 6      # last-minute orders named in one digest
 
 
 def series(orders: list[FeedOrder]) -> list[list[FeedOrder]]:
@@ -352,13 +356,26 @@ def build_digest(cur: list[FeedOrder], prev: list[FeedOrder] | None,
                          + (f" і ще {more}" if more > 0 else ""))
 
         early = soon = 0
+        urgent: list[FeedOrder] = []
         for o in new:
             if o.check_in and o.created_at:
                 days = (o.check_in - o.created_at.date()).days
                 early += days > 90
                 soon += days <= 14
+                if (0 <= days <= settings.bookings_alert_lastminute_days
+                        and not o.cancelled):
+                    urgent.append(o)
         lines.append(f"📅 Раннє бронювання (виїзд за 90+ днів): {early} · "
                      f"виїзд протягом 14 днів: {soon}")
+        if urgent:      # R20: listed here instead of paging one by one
+            urgent.sort(key=lambda o: (o.check_in, o.order_no))
+            more = len(urgent) - URGENT_SHOWN
+            lines.append(
+                f"⏱ Виїзд протягом {settings.bookings_alert_lastminute_days} днів: "
+                f"{len(urgent)} — "
+                + ", ".join(f"№{o.order_no} ({o.check_in:%d.%m})"
+                            for o in urgent[:URGENT_SHOWN])
+                + (f" і ще {more}" if more > 0 else ""))
 
         big = max((o for o in new if o.gross), key=lambda o: o.approx_eur or 0,
                   default=None)
@@ -591,7 +608,8 @@ def in_alert_hours(now_local: datetime) -> bool:
 def alert_reasons(o: FeedOrder, *, now: datetime, window_start: datetime,
                   known_agencies: dict | None) -> list[tuple[str, str]]:
     """(kind, label) pairs. kind 'new' = once per order on creation, 'cancel'
-    = once per order on cancellation. Pure — tested directly."""
+    = once per order on cancellation; 'info' = context that never alerts by
+    itself (R20: 40 of 43 pages in a week were orders). Pure — tested."""
     if o.is_test:
         return []
     out: list[tuple[str, str]] = []
@@ -606,11 +624,11 @@ def alert_reasons(o: FeedOrder, *, now: datetime, window_start: datetime,
         if o.check_in is not None:
             days = (o.check_in - now.date()).days
             if 0 <= days <= settings.bookings_alert_lastminute_days:
-                out.append(("new", "⏱ виїзд " + ("сьогодні" if days == 0 else
+                out.append(("info", "⏱ виїзд " + ("сьогодні" if days == 0 else
                             "завтра" if days == 1 else f"через {days} дн.")))
         if (known_agencies is not None and o.agency_id
                 and o.agency_id not in known_agencies):
-            out.append(("new", "🌱 перша заявка агенції"))
+            out.append(("info", "🌱 перша заявка агенції"))
     if (o.cancelled and not o.lost_by_rebooking and eur is not None
             and eur >= settings.bookings_alert_cancel_eur
             and o.cancelled_on == now.date()):
@@ -627,9 +645,15 @@ def alert_line(o: FeedOrder, labels: list[str]) -> str:
             + html.escape(" · ".join(labels)))
 
 
-async def poll_alerts(db, now: datetime | None = None) -> str | None:
+async def poll_alerts(db, now: datetime | None = None, *,
+                      deliver: Callable[[str], Awaitable[None]] | None = None
+                      ) -> str | None:
     """One message with the orders worth a look since the last poll, or None.
-    Kyiv quiet hours are respected by the caller-independent hour gate."""
+    Kyiv quiet hours are respected by the caller-independent hour gate.
+
+    `deliver(text)` sends it. If it raises, nothing is saved — neither the
+    announced orders nor the poll time — so the next poll finds and offers
+    the same orders again."""
     if not travelon.configured():
         return None
     tz = ZoneInfo(settings.tz_name)
@@ -653,6 +677,7 @@ async def poll_alerts(db, now: datetime | None = None) -> str | None:
 
     sent: dict = state.setdefault("sent", {})
     lines: list[str] = []
+    left = 0                                  # only 'info' reasons → the digest
     for o in sorted(orders, key=lambda x: x.order_no):
         reasons = alert_reasons(o, now=now, window_start=start,
                                 known_agencies=known)
@@ -665,17 +690,29 @@ async def poll_alerts(db, now: datetime | None = None) -> str | None:
             if labels and key not in sent:
                 sent[key] = now.date().isoformat()
                 fresh += labels
+                if kind == "new":
+                    fresh += [lab for k, lab in reasons if k == "info"]
         if fresh:
             lines.append(alert_line(o, fresh))
+        elif reasons and all(k == "info" for k, _ in reasons):
+            key = f"{o.order_no}:info"
+            left += key not in sent
+            sent.setdefault(key, now.date().isoformat())
+    text = None
+    if lines:
+        shown = lines[:12]
+        if len(lines) > 12:
+            shown.append(f"… і ще {len(lines) - 12} — /bookings")
+        text = "\n".join(["🔔 <b>Заявки, на які варто глянути</b>", *shown])
+    if lines or left:
+        logger.info("bookings: %d order(s) alerted, %d left to the digest",
+                    len(lines), left)
+    if text and deliver is not None:
+        await deliver(text)                   # raises → nothing below is saved
     await _remember_agencies(db, [o for o in orders if not o.is_test])
 
     horizon = (now.date() - timedelta(days=14)).isoformat()
     state["sent"] = {k: v for k, v in sent.items() if v >= horizon}
     state["last"] = now.isoformat()
     await _save(db, _STATE_ALERTS, state)
-    if not lines:
-        return None
-    head = "🔔 <b>Заявки, на які варто глянути</b>"
-    if len(lines) > 12:
-        lines = lines[:12] + [f"… і ще {len(lines) - 12} — /bookings"]
-    return head + "\n" + "\n".join(lines)
+    return text

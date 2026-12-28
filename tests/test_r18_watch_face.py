@@ -132,8 +132,9 @@ async def test_pair_and_payload(db, fake_sources):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     data = r.json()
     assert set(data) == {"v", "at", "koff", "tier", "plan", "bb", "hl", "fl",
-                         "n", "prev", "eur", "sp", "se"}
-    assert data["v"] == 2 and data["tier"] == 0 and data["bb"] == 77
+                         "n", "prev", "eur", "sp", "se", "al", "ak", "ac"}
+    assert data["v"] == 3 and data["al"] is None and data["ac"] == 0
+    assert data["tier"] == 0 and data["bb"] == 77
     assert data["hl"] == 0 and data["fl"] == 0
     assert data["n"] == 2 and data["prev"] == 1 and data["eur"] == 2000
     assert data["sp"] is None and data["se"] is None             # curve not ready
@@ -164,9 +165,9 @@ async def test_no_night_yet_and_no_travelon(db, monkeypatch):
     watch_face.reset_cache()
     data = await watch_face.snapshot(db, 111,
                                      datetime(2026, 12, 20, 13, 5, tzinfo=timezone.utc))
-    assert data == {"v": 2, "at": "15:05", "koff": 7200, "tier": None, "plan": None,
+    assert data == {"v": 3, "at": "15:05", "koff": 7200, "tier": None, "plan": None,
                     "bb": None, "hl": None, "fl": 0, "n": None, "prev": None,
-                    "eur": None, "sp": None, "se": None}
+                    "eur": None, "sp": None, "se": None, "al": None, "ak": None, "ac": 0}
     watch_face.reset_cache()
 
 

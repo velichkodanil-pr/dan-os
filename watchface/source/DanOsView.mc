@@ -15,7 +15,8 @@ const STALE_SEC = 2 * 60 * 60;
 const ARC_GAP = 8;                       // degrees left free at 12 and 6 o'clock
 const ARC_SPAN = 180 - 2 * ARC_GAP;
 
-// Layout, top to bottom (v2):
+// Layout, top to bottom (v3):
+//   an unread alert (only while there is one): topic word, red = critical
 //   left half-ring   Body Battery (length), health tier (colour)
 //   right half-ring  Travelon sales today against the day's plan, a white
 //                    tick where the day should be by now
@@ -94,6 +95,14 @@ class DanOsView extends WatchUi.WatchFace {
             }
         }
         dc.setPenWidth(1);
+
+        // 1a. an unread alert, in the free arc above the date
+        var al = num(fresh, "al");
+        var topic = fresh != null ? fresh["ak"] : null;
+        if (al != null && topic instanceof String) {
+            drawAlert(dc, cx, (h * 0.075).toNumber(), topic as String, num(fresh, "ac"),
+                      al == 0 ? Graphics.COLOR_RED : Graphics.COLOR_ORANGE);
+        }
 
         // 2. date + weather
         var now = Gregorian.info(Time.now(), Time.FORMAT_MEDIUM);
@@ -334,6 +343,21 @@ class DanOsView extends WatchUi.WatchFace {
     }
 
     // ---------- icons (drawn, no bitmaps) ----------
+
+    // «▲ ЗАЯВКА», with «+N» for the others waiting behind it.
+    function drawAlert(dc as Graphics.Dc, cx as Number, y as Number, topic as String,
+                       count as Number?, color as Number) as Void {
+        var text = topic;
+        if (count != null && count > 1) {
+            text = text + " +" + (count > 9 ? 9 : count - 1).toString();
+        }
+        var wText = dc.getTextWidthInPixels(text, Graphics.FONT_XTINY);
+        var x = cx - (wText + 15) / 2;
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon([[x, y + 5], [x + 12, y + 5], [x + 6, y - 6]]);
+        dc.drawText(x + 15, y, Graphics.FONT_XTINY, text,
+                    Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
 
     function drawHeart(dc as Graphics.Dc, x as Number, y as Number) as Void {
         dc.setColor(Graphics.COLOR_RED, Graphics.COLOR_TRANSPARENT);
