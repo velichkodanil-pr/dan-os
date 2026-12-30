@@ -6,6 +6,12 @@ failed deployment in the week. Not verified live: the pager on the owner's
 wrist (on 20.12 the phone did not show the pager group's notifications) and
 the Ajax hub (R12: no message from the hub since 03.12)._
 
+## Booking digests off: CODE COMPLETE 2026-12-30
+
+The scheduled «📊 Заявки …» messages (R8.1) are disabled by default at the
+owner's request (`BOOKINGS_DIGEST_TIMES` empty). `/bookings` and the order
+alerts are unchanged. At start the log says `bookings digest: off`.
+
 ## R20 — reliable alerts: CODE COMPLETE 2026-12-27
 
 - `app/core/attention.py`: an event is stored as `pending` before the send

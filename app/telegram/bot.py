@@ -1450,8 +1450,8 @@ async def cmd_order(message: Message) -> None:
 @router.message(Command("bookings"))
 async def cmd_bookings(message: Message) -> None:
     """R8.1: the booking digest on demand. /bookings = today so far,
-    /bookings 24 = the last 24 hours. The rituals send «since the previous
-    slot» every few hours (BOOKINGS_DIGEST_TIMES)."""
+    /bookings 24 = the last 24 hours. The scheduled digests are off unless
+    BOOKINGS_DIGEST_TIMES is set."""
     if not _is_owner(message):
         return
     from datetime import datetime, timedelta
