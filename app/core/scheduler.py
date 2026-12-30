@@ -344,6 +344,8 @@ def start(send_message, run_brief, run_checkin, run_digest, run_weekly,
               run_debts, run_tv_sync, run_english, run_power,
               run_bookings_digest, run_bookings_alerts, run_health))
     logger.info("Reminder scheduler started (poll every %ss)", POLL_SECONDS)
+    logger.info("bookings digest: %s",
+                settings.bookings_digest_times.strip() or "off")
 
 
 def stop() -> None:

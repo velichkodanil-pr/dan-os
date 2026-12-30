@@ -225,7 +225,7 @@ Owner request 23.11.2026. No migration, no new env required.
 1. (done — deployed; production reported `r8.1` before R7.1 landed)
 2. (done 23.11 16:33 — `/bookings` matched the CRM list exactly: 43 created,
    40 sales + 2 tests + 1 rebooking, 97 tourists, 72 036 EUR, +74% vs 16.11)
-3. r8.1.2: digests arrive at 12:00, 15:00, 18:00, 21:00 and 00:00 Kyiv
+3. (off since 30.12.2026, owner's request — see DECISIONS) r8.1.2: digests arrive at 12:00, 15:00, 18:00, 21:00 and 00:00 Kyiv
    (`BOOKINGS_DIGEST_TIMES`), each «since the previous slot» + the day so far.
    A slot found more than 50 min late (deploy, outage) is skipped, not replayed.
    First live check: the 18:00 digest on 23.11.

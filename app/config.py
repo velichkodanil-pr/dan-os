@@ -130,9 +130,10 @@ class Settings(BaseSettings):
     # готове» e-mails, plus alerts on exceptions only. Empty time disables
     # the digest; interval 0 disables the alerts. Thresholds compare an
     # APPROXIMATE EUR value (EUR, USD); other currencies never trigger them.
-    # Owner 23.11.2026: «кожні 3 години з 12 дня до 12 ночі». Each digest
-    # covers the time since the previous slot, plus the day so far.
-    bookings_digest_times: str = "12:00,15:00,18:00,21:00,00:00"
+    # Each digest covers the time since the previous slot, plus the day so far.
+    # OFF by the owner's request 30.12.2026 (he reads the dashboards); it was
+    # "12:00,15:00,18:00,21:00,00:00". /bookings and the alerts stay.
+    bookings_digest_times: str = ""
     bookings_digest_grace_min: int = 50  # a slot missed by more is skipped
     bookings_alert_interval_min: int = 10
     bookings_alert_hours: str = "08:00-22:00"  # Kyiv; no pushes at night

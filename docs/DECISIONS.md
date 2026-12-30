@@ -2,6 +2,16 @@
 
 Approved decisions on top of `docs/product/DAN_OS_Plan_v1.1.md`. Newest first.
 
+## 2026-12-30 — Scheduled booking digests off
+
+- Owner request (30.12): the bot must not send the work digests («📊 Заявки …
+  12:00–15:00», «📈 За день»); he sees them in the dashboards.
+- `BOOKINGS_DIGEST_TIMES` is empty by default. The digest code, `/bookings`
+  on demand and the order alerts (big sum, group, big cancellation) stay.
+  Orders that R20 «left to the digest» (departure within 3 days, an agency's
+  first order) are now seen only in `/bookings` and the dashboards.
+- Back on without a commit: `BOOKINGS_DIGEST_TIMES=12:00,15:00,18:00,21:00,00:00`.
+
 ## 2026-12-27 — R20 reliable alerts
 
 - Owner choice (27.12, «Надійні сповіщення») after a week's review: backups,

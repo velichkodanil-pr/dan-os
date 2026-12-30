@@ -396,3 +396,24 @@ async def test_slot_rituals_fire_once_with_their_slot(db, monkeypatch):
         await scheduler._run_rituals(nop, nop, nop, nop, run_bookings_digest=fake,
                                      now_local=now)
     assert [c for c in calls if c] == ["00:00", "12:00"]
+
+
+@pytest.mark.asyncio
+async def test_scheduled_digest_is_off_by_default(db, monkeypatch):
+    """Owner 30.12.2026: he reads the dashboards, the bot stays quiet."""
+    from app.config import Settings
+    default = Settings.model_fields["bookings_digest_times"].default
+    assert default == ""
+    monkeypatch.setattr(settings, "bookings_digest_times", default)
+    calls = []
+
+    async def fake(owner, slot=None):
+        calls.append(slot)
+
+    async def nop(*a, **k):
+        return None
+    for h in (0, 12, 15, 18, 21):
+        await scheduler._run_rituals(
+            nop, nop, nop, nop, run_bookings_digest=fake,
+            now_local=datetime(2026, 12, 30, h, 0, 30, tzinfo=TZ))
+    assert calls == []
